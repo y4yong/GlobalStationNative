@@ -194,6 +194,7 @@ export async function createCreatorPosterUpload(userId: string, contentType: str
 }
 
 export type CreatorTrackKind = 'subtitle' | 'dubbedAudio';
+export type AdminUploadPurpose = 'poster' | 'media' | CreatorTrackKind;
 
 const creatorTrackContentTypes: Record<CreatorTrackKind, Record<string, string>> = {
   subtitle: { 'text/vtt': 'vtt', 'application/x-subrip': 'srt' },
@@ -392,19 +393,41 @@ export async function deleteStoredMediaReferences(mediaReferences: string[]) {
   }));
 }
 
-export async function createAdminUpload(adminId: string, purpose: 'poster' | 'media', contentType: string, contentLength: number) {
-  const allowedTypes = purpose === 'poster'
-    ? { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
-    : { 'video/mp4': 'mp4' };
-  const extension = allowedTypes[contentType as keyof typeof allowedTypes];
-  const maximumBytes = purpose === 'poster' ? 10 * 1024 * 1024 : config.MEDIA_UPLOAD_MAX_BYTES;
+function adminUploadPrefix(adminId: string, purpose: AdminUploadPurpose) {
+  if (purpose === 'subtitle') return `admin/${adminId}/tracks/subtitles/`;
+  if (purpose === 'dubbedAudio') return `admin/${adminId}/tracks/audio/`;
+  return `admin/${adminId}/${purpose}/`;
+}
+
+function adminUploadContentTypes(purpose: AdminUploadPurpose): Record<string, string> {
+  if (purpose === 'poster') return { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  if (purpose === 'media') return { 'video/mp4': 'mp4' };
+  return creatorTrackContentTypes[purpose];
+}
+
+function adminUploadMaximumBytes(purpose: AdminUploadPurpose) {
+  if (purpose === 'poster') return 10 * 1024 * 1024;
+  if (purpose === 'media') return config.MEDIA_UPLOAD_MAX_BYTES;
+  return creatorTrackMaximumBytes(purpose);
+}
+
+export async function createAdminUpload(adminId: string, purpose: AdminUploadPurpose, contentType: string, contentLength: number) {
+  const extension = adminUploadContentTypes(purpose)[contentType];
+  const maximumBytes = adminUploadMaximumBytes(purpose);
   if (!extension) {
-    throw Object.assign(new Error(purpose === 'poster' ? 'Poster files must be JPEG, PNG, or WebP.' : 'Media files must be MP4.'), { statusCode: 400 });
+    const message = purpose === 'poster'
+      ? 'Poster files must be JPEG, PNG, or WebP.'
+      : purpose === 'media'
+        ? 'Media files must be MP4.'
+        : purpose === 'subtitle'
+          ? 'Subtitle files must be WebVTT (.vtt) or SubRip (.srt).'
+          : 'Dubbed audio files must be M4A, MP3, AAC, or WAV.';
+    throw Object.assign(new Error(message), { statusCode: 400 });
   }
   if (!Number.isSafeInteger(contentLength) || contentLength < 1 || contentLength > maximumBytes) {
     throw Object.assign(new Error(`File size must be between 1 byte and ${maximumBytes} bytes.`), { statusCode: 413 });
   }
-  const objectKey = `admin/${adminId}/${purpose}/${randomUUID()}.${extension}`;
+  const objectKey = `${adminUploadPrefix(adminId, purpose)}${randomUUID()}.${extension}`;
   if (config.MEDIA_STORAGE_DRIVER === 'local') {
     return {
       uploadUrl: createLocalUploadUrl(objectKey, contentType, contentLength),
@@ -427,15 +450,15 @@ export async function createAdminUpload(adminId: string, purpose: 'poster' | 'me
 
 export async function storeAdminS3Upload(
   adminId: string,
-  purpose: 'poster' | 'media',
+  purpose: AdminUploadPurpose,
   objectKey: string,
   request: Readable,
   contentType: string,
   declaredLength: string | undefined,
 ) {
-  const prefix = `admin/${adminId}/${purpose}/`;
-  const allowedTypes = purpose === 'poster' ? ['image/jpeg', 'image/png', 'image/webp'] : ['video/mp4'];
-  const maximumBytes = purpose === 'poster' ? 10 * 1024 * 1024 : config.MEDIA_UPLOAD_MAX_BYTES;
+  const prefix = adminUploadPrefix(adminId, purpose);
+  const allowedTypes = Object.keys(adminUploadContentTypes(purpose));
+  const maximumBytes = adminUploadMaximumBytes(purpose);
   if (!objectKey.startsWith(prefix) || objectKey.includes('..')) {
     request.resume();
     throw Object.assign(new Error('The uploaded object does not belong to this admin upload request.'), { statusCode: 403 });
@@ -456,7 +479,7 @@ export async function storeAdminS3Upload(
         callback(Object.assign(new Error('The uploaded file exceeds the requested size.'), { statusCode: 413 }));
         return;
       }
-      if (prefixBytes.length < 12) prefixBytes = Buffer.concat([prefixBytes, chunk.subarray(0, 12 - prefixBytes.length)]);
+      if (prefixBytes.length < 4096) prefixBytes = Buffer.concat([prefixBytes, chunk.subarray(0, 4096 - prefixBytes.length)]);
       callback(null, chunk);
     },
   });
@@ -502,4 +525,30 @@ export async function verifyAdminUpload(adminId: string, purpose: 'poster' | 'me
     throw Object.assign(new Error('Uploaded file type or size is not allowed.'), { statusCode: 400 });
   }
   return `s3://${bucket}/${objectKey}`;
+}
+
+export async function verifyAdminTrackUpload(adminId: string, kind: CreatorTrackKind, objectKey: string) {
+  const folder = kind === 'subtitle' ? 'subtitles' : 'audio';
+  const prefix = `admin/${adminId}/tracks/${folder}/`;
+  if (!objectKey.startsWith(prefix) || objectKey.includes('..')) {
+    throw Object.assign(new Error('The uploaded track does not belong to this admin upload request.'), { statusCode: 403 });
+  }
+  const extension = objectKey.split('.').pop()?.toLowerCase() ?? '';
+  const expectedContentType = creatorTrackContentTypesByExtension[kind][extension];
+  if (!expectedContentType) {
+    throw Object.assign(new Error('The uploaded track file format is not supported.'), { statusCode: 400 });
+  }
+  const maximumBytes = creatorTrackMaximumBytes(kind);
+  const mediaReference = config.MEDIA_STORAGE_DRIVER === 'local'
+    ? await verifyLocalUpload(objectKey, prefix, maximumBytes)
+    : await (async () => {
+      const { client, bucket } = getStorageConfig();
+      const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));
+      const expectedSize = Number(result.Metadata?.['expected-size']);
+      if (result.ContentType !== expectedContentType || !result.ContentLength || result.ContentLength > maximumBytes || expectedSize !== result.ContentLength) {
+        throw Object.assign(new Error('The uploaded track is missing, has an invalid type, or exceeds the upload limit.'), { statusCode: 400 });
+      }
+      return `s3://${bucket}/${objectKey}`;
+    })();
+  return { mediaReference, format: extension };
 }

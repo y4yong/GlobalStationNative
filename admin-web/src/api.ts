@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/api/v1' : 'https://dwxk03p9zr93n.cloudfront.net/api/v1');
+const API_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/api/v1' : 'https://d3lbgtalyo6suh.cloudfront.net/api/v1');
 const API_ORIGIN = API_URL.startsWith('/') ? '' : API_URL.replace(/\/api\/v1\/?$/i, '');
 
 function getAdminUploadUrl(uploadUrl: string) {
@@ -12,6 +12,7 @@ function getAdminUploadUrl(uploadUrl: string) {
 }
 
 export interface Session { token: string; role: string; expiresAt: string }
+export type AdminUploadPurpose = 'poster' | 'media' | 'subtitle' | 'dubbedAudio';
 
 export interface AnalyticsData {
   summary: Record<string, number | string>;
@@ -77,16 +78,14 @@ export const api = {
   contentArchive: (id: string, archived: boolean) => request<any>(`/admin/content/${id}/archive`, { method: 'PATCH', body: JSON.stringify({ archived }) }),
   deleteContent: (id: string) => request<any>(`/admin/content/${id}`, { method: 'DELETE' }),
   createContent: (payload: unknown) => request<any>('/admin/content', { method: 'POST', body: JSON.stringify(payload) }),
-  industryProjects: (status = 'IN_REVIEW') => request<any[]>(`/admin/industry/projects?status=${encodeURIComponent(status)}`),
-  industryProjectStatus: (id: string, status: 'APPROVED' | 'REJECTED' | 'ARCHIVED') => request<any>(`/admin/industry/projects/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   campaignStatus: (id: string, status: string) => request<any>(`/admin/campaigns/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   payoutStatus: (id: string, status: string) => request<any>(`/admin/payouts/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   supportStatus: (id: string, status: string) => request<any>(`/admin/support/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  createMediaUpload: (purpose: 'poster' | 'media', file: File) => request<{ uploadUrl: string; objectKey: string; contentType: string; requiredHeaders: Record<string, string>; maximumBytes: number }>('/admin/media/uploads', {
-    method: 'POST', body: JSON.stringify({ purpose, contentType: file.type, contentLength: file.size }),
+  createMediaUpload: (purpose: AdminUploadPurpose, file: File, contentType = file.type) => request<{ uploadUrl: string; objectKey: string; contentType: string; requiredHeaders: Record<string, string>; maximumBytes: number }>('/admin/media/uploads', {
+    method: 'POST', body: JSON.stringify({ purpose, contentType, contentLength: file.size }),
   }),
-  uploadMediaFile: async (purpose: 'poster' | 'media', file: File) => {
-    const upload = await api.createMediaUpload(purpose, file);
+  uploadMediaFile: async (purpose: AdminUploadPurpose, file: File, contentType = file.type) => {
+    const upload = await api.createMediaUpload(purpose, file, contentType);
     const isApiUpload = upload.uploadUrl.startsWith('/api/v1/admin/media/upload?');
     const apiOrigin = API_ORIGIN;
     const uploadUrl = isApiUpload ? `${apiOrigin}${upload.uploadUrl}` : getAdminUploadUrl(upload.uploadUrl);

@@ -270,7 +270,9 @@ export async function adminContentDetail(id: string) {
         'id', e.id, 'episodeNumber', e.episode_number, 'title', e.title,
         'durationSeconds', e.duration_seconds, 'mediaReference', e.hls_manifest_url,
         'isFreePreview', e.is_free_preview, 'subtitleLanguages', e.subtitle_languages,
-        'dubbingLanguages', e.dubbing_languages
+        'dubbingLanguages', e.dubbing_languages,
+        'subtitleTracks', e.subtitle_tracks,
+        'dubbedAudioTracks', e.dubbed_audio_tracks
       ) ORDER BY e.episode_number) FILTER (WHERE e.id IS NOT NULL), '[]') AS episodes
     FROM content c
     LEFT JOIN users u ON u.id = c.created_by
@@ -284,19 +286,68 @@ export async function adminContentDetail(id: string) {
     ...content,
     posterUrl: content.posterReference ? signAdminPlaybackUrl(content.posterReference) : null,
     posterHorizontalUrl: content.posterHorizontalReference ? signAdminPlaybackUrl(content.posterHorizontalReference) : null,
-    episodes: content.episodes.map((episode: { mediaReference: string; [key: string]: unknown }) => ({
+    episodes: content.episodes.map((episode: { mediaReference: string; subtitleTracks?: Array<{ mediaReference: string; [key: string]: unknown }>; dubbedAudioTracks?: Array<{ mediaReference: string; [key: string]: unknown }>; [key: string]: unknown }) => ({
       ...episode,
       mediaUrl: signAdminPlaybackUrl(episode.mediaReference),
       mediaReference: undefined,
+      subtitleTracks: (episode.subtitleTracks ?? []).map(track => ({ ...track, url: signAdminPlaybackUrl(track.mediaReference), mediaReference: undefined })),
+      dubbedAudioTracks: (episode.dubbedAudioTracks ?? []).map(track => ({ ...track, url: signAdminPlaybackUrl(track.mediaReference), mediaReference: undefined })),
     })),
   };
 }
 
 export async function createContent(input: unknown, userId?: string) {
   const isAllowedMediaReference = (value: string) => value.startsWith('s3://') || value.startsWith('https://') || (config.MEDIA_STORAGE_DRIVER === 'local' && value.startsWith('http://'));
-  const data = z.object({ title: z.string().min(2), contentType: z.enum(['MOVIE', 'SERIES']), description: z.string().min(10), posterUrl: z.string().refine(isAllowedMediaReference), posterHorizontalUrl: z.string().refine(isAllowedMediaReference).optional(), rating: z.enum(contentRatings), genre: contentGenreSchema, category: z.enum(contentCategories), isExclusiveVip: z.boolean().default(false), episodeTitle: z.string().min(1), durationSeconds: z.number().int().positive(), hlsManifestUrl: z.string().refine(isAllowedMediaReference), subtitleLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]), dubbingLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).parse(input);
+  const trackSchema = z.object({
+    language: z.enum(mediaTrackLanguages),
+    format: z.enum(['vtt', 'srt', 'm4a', 'mp3', 'aac', 'wav']),
+    mediaReference: z.string().refine(isAllowedMediaReference),
+  });
+  const data = z.object({
+    title: z.string().min(2),
+    contentType: z.enum(['MOVIE', 'SERIES']),
+    description: z.string().min(10),
+    posterUrl: z.string().refine(isAllowedMediaReference),
+    posterHorizontalUrl: z.string().refine(isAllowedMediaReference).optional(),
+    rating: z.enum(contentRatings),
+    genre: contentGenreSchema,
+    category: z.enum(contentCategories),
+    isExclusiveVip: z.boolean().default(false),
+    episodeTitle: z.string().min(1),
+    durationSeconds: z.number().int().positive(),
+    hlsManifestUrl: z.string().refine(isAllowedMediaReference),
+    subtitleLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]),
+    dubbingLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]),
+    subtitleTracks: z.array(trackSchema).max(mediaTrackLanguages.length).default([]),
+    dubbedAudioTracks: z.array(trackSchema).max(mediaTrackLanguages.length).default([]),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
+  }).parse(input);
+  const subtitleLanguages = Array.from(new Set([...data.subtitleLanguages, ...data.subtitleTracks.map(track => track.language)]));
+  const dubbingLanguages = Array.from(new Set([...data.dubbingLanguages, ...data.dubbedAudioTracks.map(track => track.language)]));
   const client = await pool.connect();
-  try { await client.query('BEGIN'); const origin = data.latitude !== undefined && data.longitude !== undefined ? `SRID=4326;POINT(${data.longitude} ${data.latitude})` : null; const content = await client.query<{ id: string }>('INSERT INTO content (title, content_type, description, poster_url, poster_horizontal_url, rating, genre, category, is_exclusive_vip, status, origin, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,\'APPROVED\',ST_GeogFromText($10),$11) RETURNING id', [data.title, data.contentType, data.description, data.posterUrl, data.posterHorizontalUrl ?? null, data.rating, data.genre, data.category, data.isExclusiveVip, origin, userId ?? null]); await client.query('INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages) VALUES ($1, 1, $2, $3, $4, true, $5, $6)', [content.rows[0].id, data.episodeTitle, data.durationSeconds, data.hlsManifestUrl, data.subtitleLanguages, data.dubbingLanguages]); await client.query('COMMIT'); await audit(userId, 'CONTENT_CREATED', 'CONTENT', content.rows[0].id, { contentType: data.contentType }); return { id: content.rows[0].id }; } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  try {
+    await client.query('BEGIN');
+    const origin = data.latitude !== undefined && data.longitude !== undefined
+      ? `SRID=4326;POINT(${data.longitude} ${data.latitude})`
+      : null;
+    const content = await client.query<{ id: string }>(
+      'INSERT INTO content (title, content_type, description, poster_url, poster_horizontal_url, rating, genre, category, is_exclusive_vip, status, origin, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,\'APPROVED\',ST_GeogFromText($10),$11) RETURNING id',
+      [data.title, data.contentType, data.description, data.posterUrl, data.posterHorizontalUrl ?? null, data.rating, data.genre, data.category, data.isExclusiveVip, origin, userId ?? null],
+    );
+    await client.query(
+      'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages, subtitle_tracks, dubbed_audio_tracks) VALUES ($1, 1, $2, $3, $4, true, $5, $6, $7, $8)',
+      [content.rows[0].id, data.episodeTitle, data.durationSeconds, data.hlsManifestUrl, subtitleLanguages, dubbingLanguages, JSON.stringify(data.subtitleTracks), JSON.stringify(data.dubbedAudioTracks)],
+    );
+    await client.query('COMMIT');
+    await audit(userId, 'CONTENT_CREATED', 'CONTENT', content.rows[0].id, { contentType: data.contentType });
+    return { id: content.rows[0].id };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function updateContentStatus(id: string, status: string, userId?: string) { const parsed = z.enum(contentStatuses).parse(status); const result = await pool.query('UPDATE content SET status = $1, updated_at = now() WHERE id = $2', [parsed, id]); if (!result.rowCount) throw Object.assign(new Error('Content not found'), { statusCode: 404 }); await audit(userId, `CONTENT_${parsed}`, 'CONTENT', id, { status: parsed }); return { id, status: parsed }; }

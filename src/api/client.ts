@@ -3,7 +3,7 @@ import type { ContentRating } from '../data/contentOptions';
 import { createSessionFingerprint, readSession, saveSession } from '../core/security/sessionStorage';
 import { Platform } from 'react-native';
 
-export const API_BASE_URL = 'https://dwxk03p9zr93n.cloudfront.net/api/v1';
+export const API_BASE_URL = 'https://d3lbgtalyo6suh.cloudfront.net/api/v1';
 const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/i, '');
 
 export function normalizeUrl(url: string | null | undefined): string | null {

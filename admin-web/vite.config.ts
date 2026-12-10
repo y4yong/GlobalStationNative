@@ -7,7 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/v1': {
-        target: 'https://dwxk03p9zr93n.cloudfront.net',
+        target: 'https://d3lbgtalyo6suh.cloudfront.net',
         changeOrigin: true,
         secure: true,
       },

@@ -33,7 +33,7 @@ import { clearSession, readSession } from './src/core/security/sessionStorage';
 import { requestViewingLocationPermission } from './src/core/location/viewingLocation';
 import { formatDate } from './src/core/formatDate';
 import { CONTENT_CATEGORIES, CONTENT_GENRES, CONTENT_RATINGS, CONTENT_RATING_LABELS, normalizeContentRating, type ContentRating } from './src/data/contentOptions';
-import { isShortEpisodeDuration } from './src/data/episodeDuration';
+import { formatEpisodeDuration, isValidEpisodeDuration } from './src/data/episodeDuration';
 import { getEpisodeNavigation } from './src/data/episodeNavigation';
 
 const Text = ({ style, ...props }: TextProps) => {
@@ -512,7 +512,7 @@ export default function App() {
               badge: item.badge,
               posterUrl: item.posterUrl,
               description: item.description,
-              episodes: [{ id: item.episodeId, title: item.episodeTitle, duration: `${Math.round(item.durationSeconds / 60)} min`, rating: item.rating }],
+              episodes: [{ id: item.episodeId, title: item.episodeTitle, duration: formatEpisodeDuration(item.durationSeconds), rating: item.rating }],
             };
             startPlayback(drama, item.episodeTitle, item.resumeAtSeconds, item.episodeId);
           }} onSearch={() => setActiveTab('Search')} onProfile={() => setActiveTab('Profile')} />}
@@ -1369,7 +1369,7 @@ function CreatorTabView({ creatorName, onUpload, onEdit, onAddEpisode }: {
       {expandedId === submission.id && <View style={styles.creatorDetails}>
         <Text style={styles.creatorDetailsHeading}>Synopsis</Text><Text style={styles.creatorDetailText}>{submission.description || 'No synopsis.'}</Text>
         <Text style={styles.creatorDetailsHeading}>Episode performance</Text>
-        {submission.episodes.map(episode => <View key={episode.episodeNumber} style={styles.creatorEpisodeRow}><Text style={styles.creatorDetailText}>EP {episode.episodeNumber} · {episode.title} · {Math.round(episode.durationSeconds / 60)} min</Text><Text style={styles.creatorDetailText}>{episode.views} plays · {(episode.watchSeconds / 3600).toFixed(1)} h</Text></View>)}
+        {submission.episodes.map(episode => <View key={episode.episodeNumber} style={styles.creatorEpisodeRow}><Text style={styles.creatorDetailText}>EP {episode.episodeNumber} · {episode.title} · {formatEpisodeDuration(episode.durationSeconds)}</Text><Text style={styles.creatorDetailText}>{episode.views} plays · {(episode.watchSeconds / 3600).toFixed(1)} h</Text></View>)}
       </View>}
       <View style={styles.creatorContentActions}>
         <TouchableOpacity style={styles.creatorManageButton} disabled={loading || submission.isArchived} onPress={() => onEdit(submission)}><Text style={styles.creatorManageButtonText}>Edit details</Text></TouchableOpacity>
@@ -2384,12 +2384,8 @@ function UploadScreen({ onBack }: { onBack: () => void }) {
   async function submit() {
     if (!video || !poster || !posterHorizontal) { setNotice('Select an MP4 video and both vertical and horizontal posters first.'); return; }
     const episodeDuration = Number(durationSeconds);
-    if (!title.trim() || !description.trim() || genre.length === 0 || !category || (contentType === 'SERIES' && !episodeTitle.trim()) || !Number.isSafeInteger(episodeDuration) || episodeDuration <= 0) {
+    if (!title.trim() || !description.trim() || genre.length === 0 || !category || (contentType === 'SERIES' && !episodeTitle.trim()) || !isValidEpisodeDuration(episodeDuration)) {
       setNotice('Complete all content details before submitting.');
-      return;
-    }
-    if (contentType === 'SERIES' && !isShortEpisodeDuration(episodeDuration)) {
-      setNotice('Series episodes must be between 30 and 60 seconds.');
       return;
     }
     setBusy(true);
@@ -2420,7 +2416,7 @@ function UploadScreen({ onBack }: { onBack: () => void }) {
 
   return <View style={styles.flowScreen}><FlowHeader title="Upload content" onBack={onBack} /><ScrollView contentContainerStyle={styles.flowContent}>
     <Text style={styles.screenMainTitle}>Submit a video</Text>
-    <Text style={styles.screenSubTitle}>Submit an MP4 in portrait or landscape orientation, plus vertical and horizontal posters. Series episodes are 30–60 seconds and reviewed before they appear in the catalog.</Text>
+    <Text style={styles.screenSubTitle}>Submit an MP4 in portrait or landscape orientation, plus vertical and horizontal posters. Enter each episode duration in seconds; submissions are reviewed before they appear in the catalog.</Text>
     <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={chooseVideo}><Text style={styles.secondaryFlowText}>{video ? `${video.name} • ${(video.size / 1048576).toFixed(1)} MB` : 'Choose MP4 video (portrait or landscape)'}</Text></TouchableOpacity>
     <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={() => choosePoster(setPoster)}><Text style={styles.secondaryFlowText}>{poster ? `Vertical poster · ${poster.name} • ${(poster.size / 1048576).toFixed(1)} MB` : 'Choose vertical poster (portrait)'}</Text></TouchableOpacity>
     <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={() => choosePoster(setPosterHorizontal)}><Text style={styles.secondaryFlowText}>{posterHorizontal ? `Horizontal poster · ${posterHorizontal.name} • ${(posterHorizontal.size / 1048576).toFixed(1)} MB` : 'Choose horizontal poster (landscape)'}</Text></TouchableOpacity>
@@ -2431,7 +2427,7 @@ function UploadScreen({ onBack }: { onBack: () => void }) {
     <MultiSelectField label="Genre" values={genre} options={[...CONTENT_GENRES]} onChange={setGenre} />
     <SelectField label="Category" value={category} options={[...CONTENT_CATEGORIES]} onChange={setCategory} />
     <SelectField label="Age rating" value={rating} options={[...CONTENT_RATINGS]} optionLabels={CONTENT_RATING_LABELS} onChange={value => setRating(normalizeContentRating(value))} />
-    <View style={styles.flowField}><Text style={styles.flowLabel}>{contentType === 'SERIES' ? 'Episode duration (30–60 seconds)' : 'Duration (seconds)'}</Text><TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} maxLength={5} style={styles.flowInput} keyboardType="number-pad" /></View>
+    <View style={styles.flowField}><Text style={styles.flowLabel}>Duration (seconds)</Text><TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} style={styles.flowInput} keyboardType="number-pad" /></View>
     <MediaTrackUploadFields subtitleTracks={subtitleTracks} onSubtitleTracksChange={setSubtitleTracks} dubbedAudioTracks={dubbedAudioTracks} onDubbedAudioTracksChange={setDubbedAudioTracks} disabled={busy} onError={setNotice} />
     <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: isExclusiveVip }} style={styles.secondaryFlowBtn} disabled={busy} onPress={() => setIsExclusiveVip(!isExclusiveVip)}><Text style={styles.secondaryFlowText}>{isExclusiveVip ? '☑ VIP exclusive' : '☐ VIP exclusive'}</Text></TouchableOpacity>
     {busy && <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: progress }} style={styles.uploadProgress}><View style={[styles.uploadProgressFill, { width: `${progress}%` }]} /></View>}
@@ -2480,8 +2476,8 @@ function AddCreatorEpisodeScreen({ submission, onBack, onSaved }: {
 
   async function submit() {
     const duration = Number(durationSeconds);
-    if (!video || !title.trim() || !isShortEpisodeDuration(duration)) {
-      setNotice('Choose an MP4, enter an episode title, and set a duration between 30 and 60 seconds.');
+    if (!video || !title.trim() || !isValidEpisodeDuration(duration)) {
+      setNotice('Choose an MP4, enter an episode title, and set a positive whole-number duration in seconds.');
       return;
     }
     setBusy(true);
@@ -2506,7 +2502,7 @@ function AddCreatorEpisodeScreen({ submission, onBack, onSaved }: {
     <FlowHeader title="Add episode" onBack={onBack} />
     <ScrollView contentContainerStyle={styles.flowContent}>
       <Text style={styles.screenMainTitle}>Add to {submission.title}</Text>
-      <Text style={styles.screenSubTitle}>Next episode number: {submission.episodeCount + 1}. Episodes can be portrait or landscape and must be 30–60 seconds; ongoing stories can grow to 50+ episodes. New episodes are reviewed before they are published.</Text>
+      <Text style={styles.screenSubTitle}>Next episode number: {submission.episodeCount + 1}. Episodes can be portrait or landscape and can use any positive whole-number duration in seconds. Ongoing stories can grow to 50+ episodes; new episodes are reviewed before publication.</Text>
       <View style={styles.flowField}>
         <Text style={styles.flowLabel}>Episode title</Text>
         <TextInput value={title} onChangeText={setTitle} editable={!busy} maxLength={255} placeholder="Enter an episode title" placeholderTextColor={COLORS.textDim} style={styles.flowInput} />
@@ -2519,7 +2515,7 @@ function AddCreatorEpisodeScreen({ submission, onBack, onSaved }: {
       </View>
       <View style={styles.flowField}>
         <Text style={styles.flowLabel}>Duration (seconds)</Text>
-        <TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} maxLength={2} keyboardType="number-pad" placeholder="30–60" placeholderTextColor={COLORS.textDim} style={styles.flowInput} />
+        <TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} keyboardType="number-pad" placeholder="e.g. 2400" placeholderTextColor={COLORS.textDim} style={styles.flowInput} />
       </View>
       <MediaTrackUploadFields subtitleTracks={subtitleTracks} onSubtitleTracksChange={setSubtitleTracks} dubbedAudioTracks={dubbedAudioTracks} onDubbedAudioTracksChange={setDubbedAudioTracks} disabled={busy} onError={setNotice} />
       {busy && <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: progress }} style={styles.uploadProgress}><View style={[styles.uploadProgressFill, { width: `${progress}%` }]} /></View>}

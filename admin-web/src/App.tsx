@@ -7,7 +7,6 @@ import {
   ChevronRight,
   CircleDollarSign,
   Film,
-  Lightbulb,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -29,16 +28,48 @@ import {
 } from 'react-leaflet';
 import { AnalyticsData, api, login } from './api';
 import { formatDate, formatDateTime } from './formatDate';
-import { contentCategories, contentGenres, contentRatings, contentRatingLabels } from './contentOptions';
+import { contentCategoryGroups, contentGenreGroups, contentRatings, contentRatingLabels } from './contentOptions';
 import cinevaLogo from '../../assets/brand/cineva-logo.svg';
 
 const mediaTrackLanguages = ['Malay', 'English', 'Mandarin', 'Tamil', 'Indonesian', 'Japanese', 'Korean', 'Thai'];
+type AdminTrackKind = 'subtitle' | 'dubbedAudio';
+type AdminTrackDraft = { id: string; language: string; file: File | null };
+
+function adminTrackContentType(file: File, kind: AdminTrackKind) {
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  const contentTypes: Record<AdminTrackKind, Record<string, string>> = {
+    subtitle: { vtt: 'text/vtt', srt: 'application/x-subrip' },
+    dubbedAudio: { m4a: 'audio/mp4', mp3: 'audio/mpeg', aac: 'audio/aac', wav: 'audio/wav' },
+  };
+  const contentType = extension ? contentTypes[kind][extension] : undefined;
+  if (!contentType) {
+    throw new Error(kind === 'subtitle'
+      ? 'Subtitle files must be WebVTT (.vtt) or SubRip (.srt).'
+      : 'Dubbed audio files must be M4A, MP3, AAC, or WAV.');
+  }
+  const maximumBytes = kind === 'subtitle' ? 2 * 1024 * 1024 : 250 * 1024 * 1024;
+  if (file.size < 1 || file.size > maximumBytes) {
+    throw new Error(kind === 'subtitle' ? 'Subtitle files must be 2 MB or smaller.' : 'Dubbed audio files must be 250 MB or smaller.');
+  }
+  return contentType;
+}
+
+function newAdminTrackDraft(): AdminTrackDraft {
+  return { id: `${Date.now()}-${Math.random()}`, language: '', file: null };
+}
+
+function formatMediaDuration(seconds: number) {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return 'Duration unavailable';
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  if (!minutes) return `${remainingSeconds} sec`;
+  return remainingSeconds ? `${minutes} min ${remainingSeconds} sec` : `${minutes} min`;
+}
 
 type View =
   | 'overview'
   | 'analytics'
   | 'content'
-  | 'projects'
   | 'payouts'
   | 'campaigns'
   | 'users'
@@ -48,7 +79,6 @@ const nav: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'analytics', label: 'Audience analytics', icon: BarChart3 },
   { id: 'content', label: 'Content review', icon: Film },
-  { id: 'projects', label: 'Projects & pitches', icon: Lightbulb },
   { id: 'payouts', label: 'Payouts', icon: CircleDollarSign },
   { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
   { id: 'users', label: 'Users', icon: Users },
@@ -261,7 +291,6 @@ function ViewContent({
   if (view === 'overview') return <Overview overview={overview} />;
   if (view === 'analytics') return <AnalyticsDashboard refresh={refresh} />;
   if (view === 'content') return <ContentReview action={action} refresh={refresh} />;
-  if (view === 'projects') return <IndustryProjects action={action} refresh={refresh} />;
   if (view === 'payouts') return <Payouts action={action} />;
   if (view === 'campaigns') return <Campaigns action={action} refresh={refresh} />;
   if (view === 'users') return <UsersView action={action} refresh={refresh} />;
@@ -614,6 +643,8 @@ function ContentReview({
   const [posterFile, setPosterFile] = useState<File | null>(null);
   const [posterHorizontalFile, setPosterHorizontalFile] = useState<File | null>(null);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [subtitleTracks, setSubtitleTracks] = useState<AdminTrackDraft[]>([]);
+  const [dubbedAudioTracks, setDubbedAudioTracks] = useState<AdminTrackDraft[]>([]);
   const [form, setForm] = useState({
     title: '',
     contentType: 'MOVIE',
@@ -624,8 +655,6 @@ function ContentReview({
     isExclusiveVip: false,
     episodeTitle: '',
     durationSeconds: '2400',
-    subtitleLanguages: [] as string[],
-    dubbingLanguages: [] as string[],
     latitude: '',
     longitude: '',
   });
@@ -646,6 +675,64 @@ function ContentReview({
   const visibleRows = rows.filter(row => `${row.title} ${row.creatorName ?? ''} ${row.creatorEmail ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
   const update = (key: string, value: string | boolean | string[]) =>
     setForm(current => ({ ...current, [key]: value }));
+  const updateTrack = (kind: AdminTrackKind, id: string, patch: Partial<AdminTrackDraft>) => {
+    const setTracks = kind === 'subtitle' ? setSubtitleTracks : setDubbedAudioTracks;
+    setTracks(current => current.map(track => track.id === id ? { ...track, ...patch } : track));
+  };
+  const addTrack = (kind: AdminTrackKind) => {
+    const setTracks = kind === 'subtitle' ? setSubtitleTracks : setDubbedAudioTracks;
+    setTracks(current => [...current, newAdminTrackDraft()]);
+  };
+  const removeTrack = (kind: AdminTrackKind, id: string) => {
+    const setTracks = kind === 'subtitle' ? setSubtitleTracks : setDubbedAudioTracks;
+    setTracks(current => current.filter(track => track.id !== id));
+  };
+  const renderTrackUpload = (kind: AdminTrackKind, tracks: AdminTrackDraft[]) => (
+    <fieldset className="track-upload-group wide-field">
+      <legend>{kind === 'subtitle' ? 'Subtitles (optional)' : 'Dubbed audio (optional)'}</legend>
+      {tracks.map(track => (
+        <div className="track-upload-row" key={track.id}>
+          <label>
+            Language
+            <select value={track.language} required onChange={event => updateTrack(kind, track.id, { language: event.target.value })}>
+              <option value="">Choose language</option>
+              {mediaTrackLanguages.map(language => (
+                <option key={language} value={language} disabled={tracks.some(other => other.id !== track.id && other.language === language)}>{language}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {kind === 'subtitle' ? 'Subtitle file' : 'Dubbed audio file'}
+            <input
+              type="file"
+              accept={kind === 'subtitle' ? '.vtt,.srt,text/vtt,application/x-subrip' : '.m4a,.mp3,.aac,.wav,audio/*'}
+              required
+              onChange={event => {
+                const file = event.target.files?.[0];
+                try {
+                  if (file) adminTrackContentType(file, kind);
+                  updateTrack(kind, track.id, { file: file ?? null });
+                  setFormError('');
+                } catch (error) {
+                  updateTrack(kind, track.id, { file: null });
+                  setFormError(error instanceof Error ? error.message : 'Invalid media track.');
+                  event.target.value = '';
+                }
+              }}
+            />
+            <small>
+              {kind === 'subtitle' ? 'WebVTT (.vtt) or SubRip (.srt), up to 2 MB.' : 'M4A, MP3, AAC, or WAV, up to 250 MB.'}
+              {track.file ? ` Selected: ${track.file.name}` : ''}
+            </small>
+          </label>
+          <button type="button" className="text-button track-remove" onClick={() => removeTrack(kind, track.id)}>Remove</button>
+        </div>
+      ))}
+      <button type="button" className="secondary-button track-add" disabled={tracks.length >= mediaTrackLanguages.length} onClick={() => addTrack(kind)}>
+        + Add {kind === 'subtitle' ? 'subtitle' : 'dubbed audio'} file
+      </button>
+    </fieldset>
+  );
   const validateFile = (
     file: File | undefined,
     purpose: 'poster' | 'media',
@@ -679,10 +766,29 @@ function ContentReview({
       if (!form.genre.length) throw new Error('Choose at least one genre.');
       if (!posterFile || !posterHorizontalFile || !mediaFile)
         throw new Error('Choose vertical and horizontal poster images and an MP4 media file.');
-      const [posterKey, posterHorizontalKey, mediaKey] = await Promise.all([
+      const validateTrackDrafts = (tracks: AdminTrackDraft[]) => {
+        if (tracks.some(track => !track.language || !track.file)) {
+          throw new Error('Choose a language and file for every subtitle or dubbing track you add.');
+        }
+        if (new Set(tracks.map(track => track.language)).size !== tracks.length) {
+          throw new Error('Each subtitle or dubbing track must use a different language.');
+        }
+      };
+      validateTrackDrafts(subtitleTracks);
+      validateTrackDrafts(dubbedAudioTracks);
+      const uploadTracks = (kind: AdminTrackKind, tracks: AdminTrackDraft[]) => {
+        return Promise.all(tracks.map(async track => {
+          const file = track.file!;
+          const contentType = adminTrackContentType(file, kind);
+          return { language: track.language, mediaKey: await api.uploadMediaFile(kind, file, contentType) };
+        }));
+      };
+      const [posterKey, posterHorizontalKey, mediaKey, uploadedSubtitleTracks, uploadedDubbedAudioTracks] = await Promise.all([
         api.uploadMediaFile('poster', posterFile),
         api.uploadMediaFile('poster', posterHorizontalFile),
         api.uploadMediaFile('media', mediaFile),
+        uploadTracks('subtitle', subtitleTracks),
+        uploadTracks('dubbedAudio', dubbedAudioTracks),
       ]);
       await api.createContent({
         ...form,
@@ -692,6 +798,8 @@ function ContentReview({
         posterKey,
         posterHorizontalKey,
         mediaKey,
+        subtitleTracks: uploadedSubtitleTracks,
+        dubbedAudioTracks: uploadedDubbedAudioTracks,
       });
       action(
         async () => undefined,
@@ -702,6 +810,8 @@ function ContentReview({
       setPosterFile(null);
       setPosterHorizontalFile(null);
       setMediaFile(null);
+      setSubtitleTracks([]);
+      setDubbedAudioTracks([]);
       setForm({
         title: '',
         contentType: 'MOVIE',
@@ -712,8 +822,6 @@ function ContentReview({
         isExclusiveVip: false,
         episodeTitle: '',
         durationSeconds: '2400',
-        subtitleLanguages: [],
-        dubbingLanguages: [],
         latitude: '',
         longitude: '',
       });
@@ -838,21 +946,28 @@ function ContentReview({
             <fieldset className="genre-select">
               <legend>Genre</legend>
               <div className="genre-options" role="group" aria-label="Choose one or more genres">
-                {contentGenres.map(value => {
-                  const selected = form.genre.includes(value);
-                  return (
-                    <label className={selected ? 'genre-option selected' : 'genre-option'} key={value}>
-                      <input
-                        type="checkbox"
-                        checked={selected}
-                        onChange={() => update('genre', selected
-                          ? form.genre.filter(genre => genre !== value)
-                          : [...form.genre, value])}
-                      />
-                      <span>{value}</span>
-                    </label>
-                  );
-                })}
+                {contentGenreGroups.map(group => (
+                  <section className="genre-group" key={group.label}>
+                    <h4>{group.label}</h4>
+                    <div>
+                      {group.values.map(value => {
+                        const selected = form.genre.includes(value);
+                        return (
+                          <label className={selected ? 'genre-option selected' : 'genre-option'} key={value}>
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={() => update('genre', selected
+                                ? form.genre.filter(genre => genre !== value)
+                                : [...form.genre, value])}
+                            />
+                            <span>{value}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
               </div>
               <small>Choose one or more genres.</small>
             </fieldset>
@@ -862,8 +977,10 @@ function ContentReview({
                 value={form.category}
                 onChange={event => update('category', event.target.value)}
               >
-                {contentCategories.map(value => (
-                  <option key={value}>{value}</option>
+                {contentCategoryGroups.map(group => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.values.map(value => <option key={value}>{value}</option>)}
+                  </optgroup>
                 ))}
               </select>
             </label>
@@ -879,7 +996,7 @@ function ContentReview({
               </select>
             </label>
             <label>
-              Duration seconds
+              Duration (seconds)
               <input
                 type="number"
                 min="1"
@@ -908,27 +1025,8 @@ function ContentReview({
                 required
               />
             </label>
-            <label>
-              Subtitle languages
-              <select
-                multiple
-                value={form.subtitleLanguages}
-                onChange={event => update('subtitleLanguages', Array.from(event.target.selectedOptions, option => option.value))}
-              >
-                {mediaTrackLanguages.map(value => <option key={value} value={value}>{value}</option>)}
-              </select>
-            </label>
-            <label>
-              Dubbing audio languages
-              <select
-                multiple
-                value={form.dubbingLanguages}
-                onChange={event => update('dubbingLanguages', Array.from(event.target.selectedOptions, option => option.value))}
-              >
-                {mediaTrackLanguages.map(value => <option key={value} value={value}>{value}</option>)}
-              </select>
-            </label>
-            <p className="coordinate-hint wide-field">Hold Ctrl or Cmd to select multiple languages. These selections save track metadata only; separate subtitle/audio files are not uploaded or playable yet.</p>
+            {renderTrackUpload('subtitle', subtitleTracks)}
+            {renderTrackUpload('dubbedAudio', dubbedAudioTracks)}
             <label className="wide-field">
               Description
               <textarea
@@ -1036,7 +1134,7 @@ function ContentReview({
                 <td>
                   <div className="title-cell">
                     {row.posterUrl
-                      ? <img className="review-queue-poster" src={row.posterUrl} alt={`${row.title} vertical poster`} />
+                      ? <img className="review-queue-poster" src={row.posterUrl} alt={`${row.title} vertical poster`} loading="lazy" decoding="async" />
                       : <div className="poster"><Film size={16} /></div>}
                     <span>
                       <strong>{row.title}</strong>
@@ -1166,7 +1264,11 @@ function ContentInspector({
             <section className="detail-section">
               <h3>Episode media</h3>
               {detail.episodes.map((episode: any) => <article className="episode-review" key={episode.id}>
-                <div className="episode-review-heading"><strong>Episode {episode.episodeNumber}: {episode.title}</strong><span>{Math.floor(episode.durationSeconds / 60)} min · {episode.isFreePreview ? 'Free preview' : 'VIP'}</span></div>
+                <div className="episode-review-heading"><strong>Episode {episode.episodeNumber}: {episode.title}</strong><span>{formatMediaDuration(episode.durationSeconds)} · {episode.isFreePreview ? 'Free preview' : 'VIP'}</span></div>
+                {(episode.subtitleTracks?.length > 0 || episode.dubbedAudioTracks?.length > 0) && <div className="episode-track-list">
+                  {episode.subtitleTracks?.length > 0 && <div><strong>Subtitles</strong>{episode.subtitleTracks.map((track: any) => <a key={`${track.language}-${track.format}`} href={track.url} target="_blank" rel="noreferrer">{track.language} ({String(track.format).toUpperCase()})</a>)}</div>}
+                  {episode.dubbedAudioTracks?.length > 0 && <div><strong>Dubbed audio</strong>{episode.dubbedAudioTracks.map((track: any) => <a key={`${track.language}-${track.format}`} href={track.url} target="_blank" rel="noreferrer">{track.language} ({String(track.format).toUpperCase()})</a>)}</div>}
+                </div>}
                 {episode.mediaUrl ? <video controls preload="metadata" src={episode.mediaUrl}>Your browser cannot play this video.</video> : <p className="muted">No playable media source is available.</p>}
               </article>)}
               {detail.episodes.length === 0 && <p className="muted">No episode files were attached.</p>}
@@ -1236,90 +1338,6 @@ function MapPoint({
       pathOptions={{ color: '#315d48', fillColor: '#7fb18a', fillOpacity: 0.9 }}
     />
   ) : null;
-}
-
-function IndustryProjects({
-  action,
-  refresh,
-}: {
-  action: (work: () => Promise<unknown>, message: string) => void;
-  refresh: number;
-}) {
-  const [rows, setRows] = useState<any[]>([]);
-  const [filter, setFilter] = useState('IN_REVIEW');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    api.industryProjects(filter)
-      .then(result => { if (active) setRows(result); })
-      .catch(requestError => {
-        if (active) setError(requestError instanceof Error ? requestError.message : 'Unable to load project pitches.');
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [filter, refresh]);
-
-  return (
-    <>
-      <PageTitle kicker="INDUSTRY MARKETPLACE" title="Projects, scripts & IP" />
-      <div className="review-toolbar">
-        <p className="muted">Review creator-submitted opportunities before they appear in Discover or Invest.</p>
-        <select aria-label="Project listing status" value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="IN_REVIEW">Needs review</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
-          <option value="ARCHIVED">Archived</option>
-          <option value="ALL">All listings</option>
-        </select>
-      </div>
-      {error && <div className="form-error">{error}</div>}
-      {loading && <p className="muted">Loading marketplace listings…</p>}
-      {!loading && rows.length === 0 && <Empty text="No project listings match this filter." />}
-      <div className="campaign-grid">
-        {rows.map(row => (
-          <article className={`panel campaign-card${row.status === 'IN_REVIEW' ? ' pending-review' : ''}`} key={row.id}>
-            <div className="campaign-header">
-              <div>
-                <span className="section-kicker">{row.kind} · {row.format.replaceAll('_', ' ')}</span>
-                <h3>{row.title}</h3>
-              </div>
-              <Status value={row.status} />
-            </div>
-            <p className="muted">{row.summary}</p>
-            <div className="review-tags">
-              <span>{row.category}</span>
-              <span>{row.stage.replaceAll('_', ' ')}</span>
-              {row.seeking.map((need: string) => <span key={need}>{need.replaceAll('_', ' ')}</span>)}
-            </div>
-            <dl className="detail-grid">
-              <div><dt>Creator</dt><dd>{row.creatorName}{row.organization ? ` · ${row.organization}` : ''}</dd></div>
-              <div><dt>Investment target</dt><dd>{row.investmentTarget ? `RM ${Number(row.investmentTarget).toLocaleString()}` : 'Not specified'}</dd></div>
-              <div><dt>Inquiries</dt><dd>{row.interestCount}</dd></div>
-              <div><dt>Regions</dt><dd>{row.regions.join(', ')}</dd></div>
-              <div><dt>Subtitles</dt><dd>{row.subtitleLanguages.join(', ') || 'Not specified'}</dd></div>
-              <div><dt>Dubbing</dt><dd>{row.dubbingLanguages.join(', ') || 'Not specified'}</dd></div>
-            </dl>
-            {row.status === 'IN_REVIEW' && (
-              <div className="row-actions">
-                <button className="reject" onClick={() => action(
-                  () => api.industryProjectStatus(row.id, 'REJECTED'),
-                  'Project pitch rejected.',
-                )}>Reject</button>
-                <button className="approve" onClick={() => action(
-                  () => api.industryProjectStatus(row.id, 'APPROVED'),
-                  'Project pitch approved and listed.',
-                )}>Approve</button>
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
-    </>
-  );
 }
 
 function Payouts({

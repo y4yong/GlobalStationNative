@@ -1,8 +1,5 @@
 import { z } from 'zod';
 
-export const SHORT_EPISODE_MIN_SECONDS = 30;
-export const SHORT_EPISODE_MAX_SECONDS = 60;
-
 export const contentGenres = [
   'Action',
   'Adventure',

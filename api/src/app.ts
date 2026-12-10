@@ -4,14 +4,14 @@ import helmet from 'helmet';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { config } from './config.js';
-import { contentCategories, contentGenreSchema, contentRatings, mediaTrackLanguages, SHORT_EPISODE_MAX_SECONDS, SHORT_EPISODE_MIN_SECONDS } from './contentOptions.js';
+import { contentCategories, contentGenreSchema, contentRatings, mediaTrackLanguages } from './contentOptions.js';
 import { adAgeRanges, getAuthenticatedUser, hasRole, login, loginSchema, register, registerRequestSchema, requireAuthenticated, upgradeRole } from './auth.js';
 import { creatorOverview, requestCreatorPayout } from './creatorRepository.js';
 import { deleteContentPermanently, setContentArchived } from './contentLifecycle.js';
 import { listContinueWatching, listDramas } from './catalogRepository.js';
 import { pool } from './db.js';
 import { lookupViewerRegion } from './locationRegions.js';
-import { createAdminUpload, createAdvertiserUpload, createCreatorPosterUpload, createCreatorTrackUpload, createCreatorUpload, getMediaStorageDirectory, signPlaybackUrl, storeAdminS3Upload, storeLocalUpload, verifyAdminUpload, verifyAdvertiserUpload, verifyCreatorPosterUpload, verifyCreatorTrackUpload, verifyCreatorUpload, type CreatorTrackKind } from './mediaStorage.js';
+import { createAdminUpload, createAdvertiserUpload, createCreatorPosterUpload, createCreatorTrackUpload, createCreatorUpload, getMediaStorageDirectory, signPlaybackUrl, storeAdminS3Upload, storeLocalUpload, verifyAdminTrackUpload, verifyAdminUpload, verifyAdvertiserUpload, verifyCreatorPosterUpload, verifyCreatorTrackUpload, verifyCreatorUpload, type CreatorTrackKind } from './mediaStorage.js';
 import { createCoinCheckout, createVipCheckout, currentSubscription, processStripeWebhook } from './billing.js';
 import { coinWallet, purchaseEpisodeWithCoins } from './coins.js';
 import {
@@ -774,9 +774,6 @@ app.post('/api/v1/creator/submissions/:id/episodes', requireAuthenticated, async
       if (!content) throw Object.assign(new Error('Content not found.'), { statusCode: 404 });
       if (content.is_archived) throw Object.assign(new Error('Restore this series before adding episodes.'), { statusCode: 409 });
       if (content.content_type !== 'SERIES') throw Object.assign(new Error('Episodes can only be added to a series.'), { statusCode: 400 });
-      if (input.data.durationSeconds < SHORT_EPISODE_MIN_SECONDS || input.data.durationSeconds > SHORT_EPISODE_MAX_SECONDS) {
-        throw Object.assign(new Error('Series episodes must be between 30 and 60 seconds.'), { statusCode: 400 });
-      }
       const numberResult = await client.query<{ nextEpisodeNumber: number }>(
         'SELECT COALESCE(MAX(episode_number), 0)::int + 1 AS "nextEpisodeNumber" FROM episodes WHERE content_id = $1',
         [id.data],
@@ -784,7 +781,7 @@ app.post('/api/v1/creator/submissions/:id/episodes', requireAuthenticated, async
       const episodeNumber = numberResult.rows[0].nextEpisodeNumber;
       await client.query(
         'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages, subtitle_tracks, dubbed_audio_tracks) VALUES ($1,$2,$3,$4,$5,false,$6,$7,$8,$9)',
-        [id.data, episodeNumber, input.data.title, input.data.durationSeconds, mediaReference, subtitleLanguages, dubbingLanguages, subtitleTracks, dubbedAudioTracks],
+        [id.data, episodeNumber, input.data.title, input.data.durationSeconds, mediaReference, subtitleLanguages, dubbingLanguages, JSON.stringify(subtitleTracks), JSON.stringify(dubbedAudioTracks)],
       );
       await client.query("UPDATE content SET status = 'IN_REVIEW', updated_at = now() WHERE id = $1", [id.data]);
       await client.query('COMMIT');
@@ -846,10 +843,6 @@ app.post('/api/v1/creator/submissions', requireAuthenticated, async (request, re
     response.status(400).json({ error: 'INVALID_REQUEST', message: 'Complete content details and an uploaded MP4 are required.' });
     return;
   }
-  if (input.data.contentType === 'SERIES' && (input.data.durationSeconds < SHORT_EPISODE_MIN_SECONDS || input.data.durationSeconds > SHORT_EPISODE_MAX_SECONDS)) {
-    response.status(400).json({ error: 'INVALID_REQUEST', message: 'Series episodes must be between 30 and 60 seconds.' });
-    return;
-  }
   try {
     const [posterUrl, posterHorizontalUrl, mediaReference, subtitleTracks, dubbedAudioTracks] = await Promise.all([
       verifyCreatorPosterUpload(user.id, input.data.posterKey),
@@ -869,7 +862,7 @@ app.post('/api/v1/creator/submissions', requireAuthenticated, async (request, re
       );
       await client.query(
         'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages, subtitle_tracks, dubbed_audio_tracks) VALUES ($1,1,$2,$3,$4,true,$5,$6,$7,$8)',
-        [content.rows[0].id, input.data.episodeTitle, input.data.durationSeconds, mediaReference, subtitleLanguages, dubbingLanguages, subtitleTracks, dubbedAudioTracks],
+        [content.rows[0].id, input.data.episodeTitle, input.data.durationSeconds, mediaReference, subtitleLanguages, dubbingLanguages, JSON.stringify(subtitleTracks), JSON.stringify(dubbedAudioTracks)],
       );
       await client.query('COMMIT');
       response.status(201).json({ id: content.rows[0].id, status: 'IN_REVIEW' });
@@ -1427,7 +1420,7 @@ app.get('/api/v1/admin/content/:id', async (request, response, next) => {
 app.post('/api/v1/admin/media/uploads', async (request, response, next) => {
   try {
     const input = z.object({
-      purpose: z.enum(['poster', 'media']),
+      purpose: z.enum(['poster', 'media', 'subtitle', 'dubbedAudio']),
       contentType: z.string(),
       contentLength: z.number().int().positive(),
     }).safeParse(request.body);
@@ -1445,7 +1438,7 @@ app.put('/api/v1/admin/media/upload', async (request, response, next) => {
   try {
     const input = z.object({
       objectKey: z.string().min(1),
-      purpose: z.enum(['poster', 'media']),
+      purpose: z.enum(['poster', 'media', 'subtitle', 'dubbedAudio']),
     }).safeParse(request.query);
     if (!input.success) {
       request.resume();
@@ -1469,17 +1462,32 @@ app.put('/api/v1/admin/media/upload', async (request, response, next) => {
 app.post('/api/v1/admin/content', async (request, response, next) => {
   try {
     const userId = getAdminUserId(request)!;
-    const input = z.object({ posterKey: z.string().min(1), posterHorizontalKey: z.string().min(1), mediaKey: z.string().min(1) }).safeParse(request.body);
+    const adminTrackSchema = z.array(z.object({ language: z.enum(mediaTrackLanguages), mediaKey: z.string().min(1) })).max(mediaTrackLanguages.length).default([]);
+    const input = z.object({
+      posterKey: z.string().min(1),
+      posterHorizontalKey: z.string().min(1),
+      mediaKey: z.string().min(1),
+      subtitleTracks: adminTrackSchema,
+      dubbedAudioTracks: adminTrackSchema,
+    }).safeParse(request.body);
     if (!input.success) {
       response.status(400).json({ error: 'INVALID_REQUEST', message: 'Upload vertical and horizontal poster images and an MP4 media file first.' });
       return;
     }
-    const [posterUrl, posterHorizontalUrl, hlsManifestUrl] = await Promise.all([
+    const [posterUrl, posterHorizontalUrl, hlsManifestUrl, subtitleTracks, dubbedAudioTracks] = await Promise.all([
       verifyAdminUpload(userId, 'poster', input.data.posterKey),
       verifyAdminUpload(userId, 'poster', input.data.posterHorizontalKey),
       verifyAdminUpload(userId, 'media', input.data.mediaKey),
+      Promise.all(input.data.subtitleTracks.map(async track => ({
+        language: track.language,
+        ...await verifyAdminTrackUpload(userId, 'subtitle', track.mediaKey),
+      }))),
+      Promise.all(input.data.dubbedAudioTracks.map(async track => ({
+        language: track.language,
+        ...await verifyAdminTrackUpload(userId, 'dubbedAudio', track.mediaKey),
+      }))),
     ]);
-    response.status(201).json(await createContent({ ...request.body, posterUrl, posterHorizontalUrl, hlsManifestUrl }, userId));
+    response.status(201).json(await createContent({ ...request.body, posterUrl, posterHorizontalUrl, hlsManifestUrl, subtitleTracks, dubbedAudioTracks }, userId));
   } catch (error) { next(error); }
 });
 
