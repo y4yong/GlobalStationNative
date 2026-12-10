@@ -4,14 +4,14 @@ import helmet from 'helmet';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { config } from './config.js';
-import { contentCategories, contentGenreSchema, mediaTrackLanguages } from './contentOptions.js';
-import { getAuthenticatedUser, hasRole, login, loginSchema, register, registerRequestSchema, requireAuthenticated, upgradeRole } from './auth.js';
+import { contentCategories, contentGenreSchema, contentRatings, mediaTrackLanguages, SHORT_EPISODE_MAX_SECONDS, SHORT_EPISODE_MIN_SECONDS } from './contentOptions.js';
+import { adAgeRanges, getAuthenticatedUser, hasRole, login, loginSchema, register, registerRequestSchema, requireAuthenticated, upgradeRole } from './auth.js';
 import { creatorOverview, requestCreatorPayout } from './creatorRepository.js';
 import { deleteContentPermanently, setContentArchived } from './contentLifecycle.js';
 import { listContinueWatching, listDramas } from './catalogRepository.js';
 import { pool } from './db.js';
 import { lookupViewerRegion } from './locationRegions.js';
-import { createAdminUpload, createAdvertiserUpload, createCreatorPosterUpload, createCreatorUpload, getMediaStorageDirectory, signPlaybackUrl, storeAdminS3Upload, storeLocalUpload, verifyAdminUpload, verifyAdvertiserUpload, verifyCreatorPosterUpload, verifyCreatorUpload } from './mediaStorage.js';
+import { createAdminUpload, createAdvertiserUpload, createCreatorPosterUpload, createCreatorTrackUpload, createCreatorUpload, getMediaStorageDirectory, signPlaybackUrl, storeAdminS3Upload, storeLocalUpload, verifyAdminUpload, verifyAdvertiserUpload, verifyCreatorPosterUpload, verifyCreatorTrackUpload, verifyCreatorUpload, type CreatorTrackKind } from './mediaStorage.js';
 import { createCoinCheckout, createVipCheckout, currentSubscription, processStripeWebhook } from './billing.js';
 import { coinWallet, purchaseEpisodeWithCoins } from './coins.js';
 import {
@@ -78,6 +78,16 @@ app.get('/health', (_request, response) => {
 
 const deviceTypeSchema = z.enum(['android', 'ios', 'web', 'other']);
 const notificationChannels = ['IN_APP', 'PUSH', 'EMAIL', 'SMS', 'WHATSAPP'] as const;
+const creatorMediaTrackSchema = z.object({ language: z.enum(mediaTrackLanguages), mediaKey: z.string().min(1) });
+const creatorMediaTracksSchema = z.array(creatorMediaTrackSchema).max(mediaTrackLanguages.length).default([]);
+
+async function verifyCreatorTracks(userId: string, tracks: z.infer<typeof creatorMediaTracksSchema>, kind: CreatorTrackKind) {
+  return Promise.all(tracks.map(async ({ language, mediaKey }) => {
+    const { mediaReference, format } = await verifyCreatorTrackUpload(userId, kind, mediaKey);
+    return { language, format, mediaReference };
+  }));
+}
+
 function requestDeviceType(request: express.Request, supplied?: string) {
   const clientType = deviceTypeSchema.safeParse(supplied ?? request.header('x-device-type'));
   if (clientType.success) return clientType.data;
@@ -443,7 +453,7 @@ app.patch('/api/v1/auth/location-sharing', requireAuthenticated, async (request,
 });
 
 app.patch('/api/v1/auth/ad-preferences', requireAuthenticated, async (request, response, next) => {
-  const input = z.object({ enabled: z.boolean(), ageRange: z.enum(['18-24', '25-34', '35-44', '45+']).nullable(), gender: z.enum(['WOMAN', 'MAN', 'NON_BINARY', 'PREFER_NOT_TO_SAY']).nullable() }).safeParse(request.body);
+  const input = z.object({ enabled: z.boolean(), ageRange: z.enum(adAgeRanges).nullable(), gender: z.enum(['WOMAN', 'MAN', 'NON_BINARY', 'PREFER_NOT_TO_SAY']).nullable() }).safeParse(request.body);
   if (!input.success) { response.status(400).json({ error: 'INVALID_REQUEST', message: 'Choose valid optional ad preferences.' }); return; }
   try {
     const user = getAuthenticatedUser(request);
@@ -604,6 +614,28 @@ app.post('/api/v1/creator/uploads/poster', requireAuthenticated, async (request,
   }
 });
 
+app.post('/api/v1/creator/uploads/track', requireAuthenticated, async (request, response, next) => {
+  try {
+    const user = getAuthenticatedUser(request);
+    if (!hasRole(user, 'CREATOR')) {
+      response.status(403).json({ error: 'CREATOR_ACCESS_REQUIRED' });
+      return;
+    }
+    const input = z.object({
+      kind: z.enum(['subtitle', 'dubbedAudio']),
+      contentType: z.string().trim().min(1).max(100),
+      contentLength: z.number().int().positive().max(250 * 1024 * 1024),
+    }).safeParse(request.body);
+    if (!input.success) {
+      response.status(400).json({ error: 'INVALID_REQUEST', message: 'Choose a supported subtitle or dubbed-audio file.' });
+      return;
+    }
+    response.status(201).json(await createCreatorTrackUpload(user.id, input.data.kind, input.data.contentType, input.data.contentLength));
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get('/api/v1/creator/submissions', requireAuthenticated, async (request, response, next) => {
   try {
     const user = getAuthenticatedUser(request);
@@ -654,7 +686,7 @@ app.patch('/api/v1/creator/submissions/:id', requireAuthenticated, async (reques
     const input = z.object({
       title: z.string().trim().min(2).max(255),
       description: z.string().trim().min(10).max(5000),
-      rating: z.enum(['U', 'P12', 'P13', '16', '18']),
+      rating: z.enum(contentRatings),
       genre: contentGenreSchema,
       category: z.enum(contentCategories),
       isExclusiveVip: z.boolean(),
@@ -717,12 +749,20 @@ app.post('/api/v1/creator/submissions/:id/episodes', requireAuthenticated, async
       mediaKey: z.string().min(1),
       subtitleLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]),
       dubbingLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]),
+      subtitleTracks: creatorMediaTracksSchema,
+      dubbedAudioTracks: creatorMediaTracksSchema,
     }).safeParse(request.body);
     if (!id.success || !input.success) {
       response.status(400).json({ error: 'INVALID_REQUEST', message: 'Provide a valid episode title, duration, and uploaded MP4.' });
       return;
     }
     const mediaReference = await verifyCreatorUpload(user.id, input.data.mediaKey);
+    const [subtitleTracks, dubbedAudioTracks] = await Promise.all([
+      verifyCreatorTracks(user.id, input.data.subtitleTracks, 'subtitle'),
+      verifyCreatorTracks(user.id, input.data.dubbedAudioTracks, 'dubbedAudio'),
+    ]);
+    const subtitleLanguages = Array.from(new Set([...input.data.subtitleLanguages, ...subtitleTracks.map((track) => track.language)]));
+    const dubbingLanguages = Array.from(new Set([...input.data.dubbingLanguages, ...dubbedAudioTracks.map((track) => track.language)]));
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -734,14 +774,17 @@ app.post('/api/v1/creator/submissions/:id/episodes', requireAuthenticated, async
       if (!content) throw Object.assign(new Error('Content not found.'), { statusCode: 404 });
       if (content.is_archived) throw Object.assign(new Error('Restore this series before adding episodes.'), { statusCode: 409 });
       if (content.content_type !== 'SERIES') throw Object.assign(new Error('Episodes can only be added to a series.'), { statusCode: 400 });
+      if (input.data.durationSeconds < SHORT_EPISODE_MIN_SECONDS || input.data.durationSeconds > SHORT_EPISODE_MAX_SECONDS) {
+        throw Object.assign(new Error('Series episodes must be between 30 and 60 seconds.'), { statusCode: 400 });
+      }
       const numberResult = await client.query<{ nextEpisodeNumber: number }>(
         'SELECT COALESCE(MAX(episode_number), 0)::int + 1 AS "nextEpisodeNumber" FROM episodes WHERE content_id = $1',
         [id.data],
       );
       const episodeNumber = numberResult.rows[0].nextEpisodeNumber;
       await client.query(
-        'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages) VALUES ($1,$2,$3,$4,$5,false,$6,$7)',
-        [id.data, episodeNumber, input.data.title, input.data.durationSeconds, mediaReference, input.data.subtitleLanguages, input.data.dubbingLanguages],
+        'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages, subtitle_tracks, dubbed_audio_tracks) VALUES ($1,$2,$3,$4,$5,false,$6,$7,$8,$9)',
+        [id.data, episodeNumber, input.data.title, input.data.durationSeconds, mediaReference, subtitleLanguages, dubbingLanguages, subtitleTracks, dubbedAudioTracks],
       );
       await client.query("UPDATE content SET status = 'IN_REVIEW', updated_at = now() WHERE id = $1", [id.data]);
       await client.query('COMMIT');
@@ -787,7 +830,7 @@ app.post('/api/v1/creator/submissions', requireAuthenticated, async (request, re
     description: z.string().trim().min(10),
     posterKey: z.string().min(1),
     posterHorizontalKey: z.string().min(1),
-    rating: z.enum(['U', 'P12', 'P13', '16', '18']),
+    rating: z.enum(contentRatings),
     genre: contentGenreSchema,
     category: z.enum(contentCategories),
     episodeTitle: z.string().trim().min(1).max(255),
@@ -796,17 +839,27 @@ app.post('/api/v1/creator/submissions', requireAuthenticated, async (request, re
     isExclusiveVip: z.boolean().default(false),
     subtitleLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]),
     dubbingLanguages: z.array(z.enum(mediaTrackLanguages)).max(mediaTrackLanguages.length).default([]),
+    subtitleTracks: creatorMediaTracksSchema,
+    dubbedAudioTracks: creatorMediaTracksSchema,
   }).safeParse(request.body);
   if (!input.success) {
     response.status(400).json({ error: 'INVALID_REQUEST', message: 'Complete content details and an uploaded MP4 are required.' });
     return;
   }
+  if (input.data.contentType === 'SERIES' && (input.data.durationSeconds < SHORT_EPISODE_MIN_SECONDS || input.data.durationSeconds > SHORT_EPISODE_MAX_SECONDS)) {
+    response.status(400).json({ error: 'INVALID_REQUEST', message: 'Series episodes must be between 30 and 60 seconds.' });
+    return;
+  }
   try {
-    const [posterUrl, posterHorizontalUrl, mediaReference] = await Promise.all([
+    const [posterUrl, posterHorizontalUrl, mediaReference, subtitleTracks, dubbedAudioTracks] = await Promise.all([
       verifyCreatorPosterUpload(user.id, input.data.posterKey),
       verifyCreatorPosterUpload(user.id, input.data.posterHorizontalKey),
       verifyCreatorUpload(user.id, input.data.mediaKey),
+      verifyCreatorTracks(user.id, input.data.subtitleTracks, 'subtitle'),
+      verifyCreatorTracks(user.id, input.data.dubbedAudioTracks, 'dubbedAudio'),
     ]);
+    const subtitleLanguages = Array.from(new Set([...input.data.subtitleLanguages, ...subtitleTracks.map((track) => track.language)]));
+    const dubbingLanguages = Array.from(new Set([...input.data.dubbingLanguages, ...dubbedAudioTracks.map((track) => track.language)]));
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -815,8 +868,8 @@ app.post('/api/v1/creator/submissions', requireAuthenticated, async (request, re
         [input.data.title, input.data.contentType, input.data.description, posterUrl, posterHorizontalUrl, input.data.rating, input.data.genre, input.data.category, input.data.isExclusiveVip, user.id],
       );
       await client.query(
-        'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages) VALUES ($1,1,$2,$3,$4,true,$5,$6)',
-        [content.rows[0].id, input.data.episodeTitle, input.data.durationSeconds, mediaReference, input.data.subtitleLanguages, input.data.dubbingLanguages],
+        'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages, subtitle_tracks, dubbed_audio_tracks) VALUES ($1,1,$2,$3,$4,true,$5,$6,$7,$8)',
+        [content.rows[0].id, input.data.episodeTitle, input.data.durationSeconds, mediaReference, subtitleLanguages, dubbingLanguages, subtitleTracks, dubbedAudioTracks],
       );
       await client.query('COMMIT');
       response.status(201).json({ id: content.rows[0].id, status: 'IN_REVIEW' });
@@ -842,12 +895,15 @@ app.post('/api/v1/streams/access', requireAuthenticated, async (request, respons
     const user = getAuthenticatedUser(request);
     const { rows } = await pool.query<{
       hls_manifest_url: string;
+      subtitleTracks: Array<{ language: string; format: string; mediaReference: string }>;
+      dubbedAudioTracks: Array<{ language: string; format: string; mediaReference: string }>;
       is_free_preview: boolean;
       is_exclusive_vip: boolean;
       has_active_vip: boolean;
       has_coin_unlock: boolean;
     }>(`
-      SELECT e.hls_manifest_url, e.is_free_preview, c.is_exclusive_vip,
+      SELECT e.hls_manifest_url, e.subtitle_tracks AS "subtitleTracks", e.dubbed_audio_tracks AS "dubbedAudioTracks",
+        e.is_free_preview, c.is_exclusive_vip,
         (u.is_vip OR EXISTS (
           SELECT 1 FROM subscriptions s
           WHERE s.user_id = u.id AND s.status = 'ACTIVE'
@@ -874,7 +930,19 @@ app.post('/api/v1/streams/access', requireAuthenticated, async (request, respons
       return;
     }
 
-    response.json({ manifestUrl: signPlaybackUrl(episode.hls_manifest_url) });
+    response.json({
+      manifestUrl: signPlaybackUrl(episode.hls_manifest_url),
+      subtitleTracks: (episode.subtitleTracks ?? []).map((track) => ({
+        language: track.language,
+        format: track.format,
+        url: signPlaybackUrl(track.mediaReference),
+      })),
+      dubbedAudioTracks: (episode.dubbedAudioTracks ?? []).map((track) => ({
+        language: track.language,
+        format: track.format,
+        url: signPlaybackUrl(track.mediaReference),
+      })),
+    });
   } catch (error) {
     next(error);
   }
@@ -1126,7 +1194,7 @@ app.post('/api/v1/advertiser/campaigns', requireAuthenticated, async (request, r
       totalBudget: z.number().positive().max(10000000),
       targetTier: z.enum(['ALL', 'FREE']),
       targetGender: z.enum(['ALL', 'WOMAN', 'MAN']).default('ALL'),
-      targetAgeRanges: z.array(z.enum(['18-24', '25-34', '35-44', '45+'])).max(4).default([]),
+      targetAgeRanges: z.array(z.enum(adAgeRanges)).max(adAgeRanges.length).default([]),
       targetCountryCodes: z.array(z.string().regex(/^[A-Z]{2}$/)).max(30).default([]),
       targetMalaysiaStates: z.array(z.enum(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16'])).max(16).default([]),
     }).refine(value => Boolean(value.creativeKey || value.creativeVideoUrl), { message: 'Upload an MP4 creative.' }).safeParse(request.body);

@@ -1,8 +1,9 @@
-const API_URL = import.meta.env.VITE_API_URL ?? 'https://dwxk03p9zr93n.cloudfront.net/api/v1';
+const API_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/api/v1' : 'https://dwxk03p9zr93n.cloudfront.net/api/v1');
+const API_ORIGIN = API_URL.startsWith('/') ? '' : API_URL.replace(/\/api\/v1\/?$/i, '');
 
 function getAdminUploadUrl(uploadUrl: string) {
   const upload = new URL(uploadUrl);
-  const api = new URL(API_URL);
+  const api = new URL(API_URL, window.location.origin);
   if (upload.pathname.startsWith('/api/v1/media/local/') && upload.hostname === '10.0.2.2' && ['localhost', '127.0.0.1'].includes(api.hostname)) {
     upload.protocol = api.protocol;
     upload.host = api.host;
@@ -87,7 +88,7 @@ export const api = {
   uploadMediaFile: async (purpose: 'poster' | 'media', file: File) => {
     const upload = await api.createMediaUpload(purpose, file);
     const isApiUpload = upload.uploadUrl.startsWith('/api/v1/admin/media/upload?');
-    const apiOrigin = API_URL.replace(/\/api\/v1\/?$/i, '');
+    const apiOrigin = API_ORIGIN;
     const uploadUrl = isApiUpload ? `${apiOrigin}${upload.uploadUrl}` : getAdminUploadUrl(upload.uploadUrl);
     let response: Response;
     try {

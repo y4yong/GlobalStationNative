@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED')),
   location_analytics_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   ad_personalization_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-  ad_age_range VARCHAR(10) CHECK (ad_age_range IS NULL OR ad_age_range IN ('18-24', '25-34', '35-44', '45+')),
+  ad_age_range VARCHAR(10) CHECK (ad_age_range IS NULL OR ad_age_range IN ('18-24', '25-34', '35-44', '45-54', '55-64', '65+', '45+')),
   ad_gender VARCHAR(20) CHECK (ad_gender IS NULL OR ad_gender IN ('WOMAN', 'MAN', 'NON_BINARY', 'PREFER_NOT_TO_SAY')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS content (
   description TEXT NOT NULL,
   poster_url TEXT NOT NULL,
   backdrop_url TEXT,
-  rating VARCHAR(20) NOT NULL DEFAULT 'P13',
+  rating VARCHAR(20) NOT NULL DEFAULT 'P12',
   genre TEXT NOT NULL,
   category VARCHAR(100) NOT NULL,
   language_code VARCHAR(10) NOT NULL DEFAULT 'ms',
@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS episodes (
   is_free_preview BOOLEAN NOT NULL DEFAULT FALSE,
   subtitle_languages TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   dubbing_languages TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  subtitle_tracks JSONB NOT NULL DEFAULT '[]'::JSONB,
+  dubbed_audio_tracks JSONB NOT NULL DEFAULT '[]'::JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(content_id, episode_number)
 );
@@ -172,7 +174,7 @@ CREATE TABLE IF NOT EXISTS ad_campaigns (
   target_tier VARCHAR(10) NOT NULL DEFAULT 'FREE' CHECK (target_tier IN ('ALL', 'FREE')),
   target_regions geography(MultiPolygon, 4326),
   target_gender VARCHAR(20) NOT NULL DEFAULT 'ALL' CHECK (target_gender IN ('ALL', 'WOMAN', 'MAN')),
-  target_age_ranges TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[] CHECK (target_age_ranges <@ ARRAY['18-24', '25-34', '35-44', '45+']::TEXT[]),
+  target_age_ranges TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[] CHECK (target_age_ranges <@ ARRAY['18-24', '25-34', '35-44', '45-54', '55-64', '65+', '45+']::TEXT[]),
   target_country_codes CHAR(2)[] NOT NULL DEFAULT ARRAY[]::CHAR(2)[],
   target_malaysia_states TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[] CHECK (target_malaysia_states <@ ARRAY['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16']::TEXT[]),
   status VARCHAR(20) NOT NULL DEFAULT 'PENDING_REVIEW' CHECK (status IN ('PENDING_REVIEW', 'ACTIVE', 'PAUSED', 'REJECTED', 'COMPLETED')),

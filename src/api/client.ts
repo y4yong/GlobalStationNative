@@ -1,4 +1,5 @@
 import { DramaItem, UserRole } from '../data/models/Drama';
+import type { ContentRating } from '../data/contentOptions';
 import { createSessionFingerprint, readSession, saveSession } from '../core/security/sessionStorage';
 import { Platform } from 'react-native';
 
@@ -39,6 +40,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface PlaybackAccess {
   manifestUrl: string;
+  subtitleTracks: Array<{ language: string; format: 'vtt' | 'srt'; url: string }>;
+  dubbedAudioTracks: Array<{ language: string; format: 'm4a' | 'mp3' | 'aac' | 'wav'; url: string }>;
 }
 
 export interface ViewerProfile {
@@ -223,7 +226,7 @@ export interface CreatorSubmission {
   description: string;
   posterUrl: string | null;
   posterHorizontalUrl: string | null;
-  rating: string;
+  rating: ContentRating;
   genre: string;
   category: string;
   isExclusiveVip: boolean;
@@ -290,7 +293,7 @@ export interface ContinueWatchingItem {
   title: string;
   category: string;
   genre: string;
-  rating: string;
+  rating: ContentRating;
   badge: 'VIP' | 'FREE';
   posterUrl?: string;
   description: string;
@@ -521,6 +524,8 @@ export async function authorizePlayback(episodeId: string): Promise<PlaybackAcce
   return {
     ...access,
     manifestUrl: normalizeUrl(access.manifestUrl) ?? access.manifestUrl,
+    subtitleTracks: (access.subtitleTracks ?? []).map((track) => ({ ...track, url: normalizeUrl(track.url) ?? track.url })),
+    dubbedAudioTracks: (access.dubbedAudioTracks ?? []).map((track) => ({ ...track, url: normalizeUrl(track.url) ?? track.url })),
   };
 }
 
@@ -550,6 +555,13 @@ export async function createCreatorUpload(contentLength: number) {
 export async function createCreatorPosterUpload(contentType: string, contentLength: number) {
   const res = await request<{ uploadUrl: string; objectKey: string; contentType: string; expiresInSeconds: number; requiredHeaders?: Record<string, string> }>('/creator/uploads/poster', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contentType, contentLength }),
+  });
+  return { ...res, uploadUrl: normalizeUrl(res.uploadUrl) ?? res.uploadUrl };
+}
+
+export async function createCreatorTrackUpload(kind: 'subtitle' | 'dubbedAudio', contentType: string, contentLength: number) {
+  const res = await request<{ uploadUrl: string; objectKey: string; contentType: string; requiredHeaders?: Record<string, string>; expiresInSeconds: number }>('/creator/uploads/track', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, contentType, contentLength }),
   });
   return { ...res, uploadUrl: normalizeUrl(res.uploadUrl) ?? res.uploadUrl };
 }
@@ -584,7 +596,7 @@ export function archiveCreatorContent(id: string, archived: boolean) {
 export function updateCreatorContent(id: string, input: {
   title: string;
   description: string;
-  rating: string;
+  rating: ContentRating;
   genre: string[];
   category: string;
   isExclusiveVip: boolean;
@@ -602,6 +614,8 @@ export function addCreatorEpisode(id: string, input: {
   mediaKey: string;
   subtitleLanguages: string[];
   dubbingLanguages: string[];
+  subtitleTracks: Array<{ language: string; mediaKey: string }>;
+  dubbedAudioTracks: Array<{ language: string; mediaKey: string }>;
 }) {
   return request<{ id: string; episodeNumber: number; status: 'IN_REVIEW' }>(`/creator/submissions/${encodeURIComponent(id)}/episodes`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
@@ -624,7 +638,7 @@ export function submitCreatorContent(payload: {
   description: string;
   posterKey: string;
   posterHorizontalKey: string;
-  rating: string;
+  rating: ContentRating;
   genre: string[];
   category: string;
   episodeTitle: string;
@@ -633,6 +647,8 @@ export function submitCreatorContent(payload: {
   isExclusiveVip: boolean;
   subtitleLanguages: string[];
   dubbingLanguages: string[];
+  subtitleTracks: Array<{ language: string; mediaKey: string }>;
+  dubbedAudioTracks: Array<{ language: string; mediaKey: string }>;
 }) {
   return request<{ id: string; status: 'IN_REVIEW' }>('/creator/submissions', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),

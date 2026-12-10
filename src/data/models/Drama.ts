@@ -1,3 +1,5 @@
+import type { ContentRating } from '../contentOptions';
+
 export type UserRole = 'VIEWER' | 'CREATOR' | 'ADVERTISER' | 'ADMIN';
 
 export interface Episode {
@@ -5,7 +7,7 @@ export interface Episode {
   title: string;
   contentType: 'MOVIE' | 'SERIES';
   duration: string;
-  rating: string;
+  rating: ContentRating;
   requiresVip: boolean;
   canBuyWithCoins?: boolean;
   coinPrice?: number;
@@ -18,7 +20,7 @@ export interface DramaItem {
   title: string;
   category: string;
   genre: string;
-  rating: string;
+  rating: ContentRating;
   badge: 'VIP' | 'FREE';
   posterUrl?: string;
   posterHorizontalUrl?: string;

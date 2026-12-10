@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS content (
   content_type VARCHAR(20) NOT NULL CHECK (content_type IN ('MOVIE', 'SERIES')),
   description TEXT NOT NULL,
   poster_url TEXT NOT NULL,
-  rating VARCHAR(20) NOT NULL DEFAULT 'P13',
+  rating VARCHAR(20) NOT NULL DEFAULT 'P12',
   genre TEXT NOT NULL,
   category VARCHAR(100) NOT NULL,
   is_featured BOOLEAN NOT NULL DEFAULT FALSE,

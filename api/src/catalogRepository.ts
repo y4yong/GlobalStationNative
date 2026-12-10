@@ -1,16 +1,17 @@
 import { pool } from './db.js';
 import { EPISODE_COIN_PRICE } from './coins.js';
 import { signPlaybackUrl } from './mediaStorage.js';
+import type { ContentRating } from './contentOptions.js';
 
-export interface EpisodeRecord { id: string; title: string; duration: string; rating: string; requiresVip: boolean; canBuyWithCoins: boolean; coinPrice: number; subtitleLanguages: string[]; dubbingLanguages: string[] }
-export interface DramaRecord { id: string; title: string; contentType: 'MOVIE' | 'SERIES'; category: string; genre: string; rating: string; badge: 'VIP' | 'FREE'; posterUrl?: string; posterHorizontalUrl?: string; creatorName?: string; createdAt: string; trendingViews: number; description: string; episodes: EpisodeRecord[] }
+export interface EpisodeRecord { id: string; title: string; duration: string; rating: ContentRating; requiresVip: boolean; canBuyWithCoins: boolean; coinPrice: number; subtitleLanguages: string[]; dubbingLanguages: string[] }
+export interface DramaRecord { id: string; title: string; contentType: 'MOVIE' | 'SERIES'; category: string; genre: string; rating: ContentRating; badge: 'VIP' | 'FREE'; posterUrl?: string; posterHorizontalUrl?: string; creatorName?: string; createdAt: string; trendingViews: number; description: string; episodes: EpisodeRecord[] }
 
 export interface ContinueWatchingRecord {
   id: string;
   title: string;
   category: string;
   genre: string;
-  rating: string;
+  rating: ContentRating;
   badge: 'VIP' | 'FREE';
   posterUrl?: string;
   description: string;
@@ -32,7 +33,7 @@ export async function listDramas(): Promise<DramaRecord[]> {
         FROM episodes te JOIN watch_logs w ON w.episode_id = te.id
         WHERE te.content_id = c.id AND w.created_at >= now() - interval '30 days') AS "trendingViews",
       COALESCE(json_agg(json_build_object('id', e.id, 'title', 'Episode ' || e.episode_number || ': ' || e.title,
-        'duration', ROUND(e.duration_seconds / 60.0)::text || ' min', 'rating', c.rating,
+        'duration', CASE WHEN c.content_type = 'SERIES' THEN e.duration_seconds::text || ' sec' ELSE ROUND(e.duration_seconds / 60.0)::text || ' min' END, 'rating', c.rating,
         'requiresVip', c.is_exclusive_vip OR NOT e.is_free_preview,
         'canBuyWithCoins', NOT c.is_exclusive_vip AND NOT e.is_free_preview,
         'coinPrice', CASE WHEN NOT c.is_exclusive_vip AND NOT e.is_free_preview THEN $1 ELSE 0 END,
@@ -63,10 +64,10 @@ export async function listDramas(): Promise<DramaRecord[]> {
 
 export async function listContinueWatching(userId: string): Promise<ContinueWatchingRecord[]> {
   const { rows } = await pool.query<{
-    id: string; title: string; category: string; genre: string; rating: string; description: string; posterUrl?: string; is_exclusive_vip: boolean;
+    id: string; title: string; category: string; genre: string; rating: ContentRating; description: string; posterUrl?: string; is_exclusive_vip: boolean;
     episodeId: string; episodeTitle: string; durationSeconds: number; watchSeconds: number;
   }>(`
-    SELECT c.id, c.title, c.category, c.genre, c.rating, c.description, c.poster_url AS "posterUrl", c.is_exclusive_vip,
+    SELECT c.id, c.title, c.category, c.genre, c.rating, c.description, COALESCE(c.poster_horizontal_url, c.poster_url) AS "posterUrl", c.is_exclusive_vip,
       e.id AS "episodeId", e.title AS "episodeTitle", e.duration_seconds AS "durationSeconds",
       COALESCE(SUM(w.watch_seconds), 0)::int AS "watchSeconds"
     FROM watch_logs w

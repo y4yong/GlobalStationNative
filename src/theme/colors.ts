@@ -14,33 +14,37 @@ const LIGHT_COLORS = {
   greenBtn: '#176f5a',
   danger: '#a33c45',
   dangerSoft: '#fbecee',
+  violet: '#7658d8',
+  violetSoft: '#eee9ff',
   textLight: '#1d2d27',
   textMuted: '#52635b',
   textDim: '#708078',
 } as const;
 
 const DARK_COLORS = {
-  bg: '#101714',
-  cardBg: '#19221e',
-  cardBorder: '#2b3932',
-  cyan: '#65d3ab',
-  cyanDark: '#26785e',
-  cyanSoft: '#203b31',
-  gold: '#edc26f',
-  goldSoft: '#44351d',
-  green: '#70d39a',
-  greenSoft: '#20392b',
-  greenBtn: '#26785e',
-  danger: '#ff8b91',
-  dangerSoft: '#42262b',
-  textLight: '#edf5f0',
-  textMuted: '#b4c3ba',
-  textDim: '#91a198',
+  bg: '#080d1b',
+  cardBg: 'rgba(19, 31, 54, 0.78)',
+  cardBorder: 'rgba(136, 174, 224, 0.22)',
+  cyan: '#62e9ff',
+  cyanDark: '#28b8d4',
+  cyanSoft: 'rgba(38, 184, 220, 0.15)',
+  gold: '#ffc83d',
+  goldSoft: '#49391b',
+  green: '#3bd6a1',
+  greenSoft: '#153b35',
+  greenBtn: '#128d7a',
+  danger: '#ff7f8b',
+  dangerSoft: '#452531',
+  violet: '#a38aff',
+  violetSoft: 'rgba(145, 117, 255, 0.16)',
+  textLight: '#f2f6fc',
+  textMuted: '#b0bdce',
+  textDim: '#8293aa',
 } as const;
 
 export type ColorPalette = { [Key in keyof typeof LIGHT_COLORS]: string };
 
-export let COLORS: ColorPalette = LIGHT_COLORS;
+export let COLORS: ColorPalette = DARK_COLORS;
 
 export function setColorScheme(scheme: ColorScheme): void {
   COLORS = scheme === 'dark' ? DARK_COLORS : LIGHT_COLORS;

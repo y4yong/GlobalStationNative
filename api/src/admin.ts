@@ -5,21 +5,44 @@ import { config } from './config.js';
 import { pool } from './db.js';
 import { signAdminPlaybackUrl } from './mediaStorage.js';
 import { lookupViewerRegion } from './locationRegions.js';
-import { contentCategories, contentGenreSchema, mediaTrackLanguages } from './contentOptions.js';
+import { contentCategories, contentGenreSchema, contentRatings, mediaTrackLanguages } from './contentOptions.js';
 
 interface AdminRequest extends Request { adminUserId?: string }
 const contentStatuses = ['DRAFT', 'IN_REVIEW', 'APPROVED', 'REJECTED'] as const;
 const payoutStatuses = ['PENDING', 'APPROVED', 'REJECTED', 'PAID'] as const;
 const campaignStatuses = ['PENDING_REVIEW', 'ACTIVE', 'PAUSED', 'REJECTED', 'COMPLETED'] as const;
 const supportStatuses = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as const;
-const contentRatings = ['U', 'P12', 'P13', '16', '18'] as const;
 const subscriptionPlans = ['FREE', 'VIP_MONTHLY', 'VIP_YEARLY'] as const;
 
 export function getAdminUserId(request: Request) { return (request as AdminRequest).adminUserId; }
-export function requireAdmin(request: AdminRequest, response: Response, next: NextFunction) {
+export async function requireAdmin(request: AdminRequest, response: Response, next: NextFunction) {
   const token = request.header('authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) { response.status(401).json({ error: 'AUTHENTICATION_REQUIRED' }); return; }
-  try { const payload = jwt.verify(token, config.JWT_SECRET) as { sub: string; role: string }; if (payload.role !== 'ADMIN') { response.status(403).json({ error: 'ADMIN_ACCESS_REQUIRED' }); return; } request.adminUserId = payload.sub; next(); } catch { response.status(401).json({ error: 'INVALID_TOKEN' }); }
+  let payload: { sub?: string; role?: string };
+  try {
+    payload = jwt.verify(token, config.JWT_SECRET) as { sub?: string; role?: string };
+  } catch {
+    response.status(401).json({ error: 'INVALID_TOKEN', message: 'Your administrator session is no longer valid. Sign in again.' });
+    return;
+  }
+  if (payload.role !== 'ADMIN' || !payload.sub) {
+    response.status(403).json({ error: 'ADMIN_ACCESS_REQUIRED' });
+    return;
+  }
+  try {
+    const { rows } = await pool.query<{ id: string }>(
+      "SELECT id FROM users WHERE id = $1 AND role = 'ADMIN' AND status = 'ACTIVE'",
+      [payload.sub],
+    );
+    if (!rows[0]) {
+      response.status(401).json({ error: 'INVALID_TOKEN', message: 'This administrator session does not belong to the connected database. Sign in again.' });
+      return;
+    }
+    request.adminUserId = rows[0].id;
+    next();
+  } catch (error) {
+    next(error);
+  }
 }
 async function audit(userId: string | undefined, action: string, entityType: string, entityId: string, metadata: unknown = null) { await pool.query('INSERT INTO admin_audit_logs (admin_user_id, action, entity_type, entity_id, metadata) VALUES ($1, $2, $3, $4, $5)', [userId ?? null, action, entityType, entityId, metadata]); }
 
@@ -226,8 +249,12 @@ export async function adminContent(status?: string) {
   let where = '';
   if (status === 'ARCHIVED') where = 'WHERE c.is_archived = TRUE';
   else if (status && status !== 'ALL') { where = 'WHERE c.status = $1 AND c.is_archived = FALSE'; values.push(status); }
-  const { rows } = await pool.query(`SELECT c.id, c.title, c.content_type AS "contentType", c.description, c.rating, c.genre, c.category, c.status, c.is_archived AS "isArchived", c.is_featured AS "isFeatured", c.is_exclusive_vip AS "isExclusiveVip", c.created_at AS "createdAt", u.name AS "creatorName", u.email AS "creatorEmail", COUNT(e.id)::int AS "episodeCount" FROM content c LEFT JOIN episodes e ON e.content_id = c.id LEFT JOIN users u ON u.id = c.created_by ${where} GROUP BY c.id, u.id ORDER BY c.created_at DESC`, values);
-  return rows;
+  const { rows } = await pool.query(`SELECT c.id, c.title, c.content_type AS "contentType", c.description, c.poster_url AS "posterReference", c.rating, c.genre, c.category, c.status, c.is_archived AS "isArchived", c.is_featured AS "isFeatured", c.is_exclusive_vip AS "isExclusiveVip", c.created_at AS "createdAt", u.name AS "creatorName", u.email AS "creatorEmail", COUNT(e.id)::int AS "episodeCount" FROM content c LEFT JOIN episodes e ON e.content_id = c.id LEFT JOIN users u ON u.id = c.created_by ${where} GROUP BY c.id, u.id ORDER BY c.created_at DESC`, values);
+  return rows.map((content) => ({
+    ...content,
+    posterUrl: content.posterReference ? signAdminPlaybackUrl(content.posterReference) : null,
+    posterReference: undefined,
+  }));
 }
 
 export async function adminContentDetail(id: string) {

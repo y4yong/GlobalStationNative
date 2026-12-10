@@ -29,7 +29,7 @@ import {
 } from 'react-leaflet';
 import { AnalyticsData, api, login } from './api';
 import { formatDate, formatDateTime } from './formatDate';
-import { contentCategories, contentGenres } from './contentOptions';
+import { contentCategories, contentGenres, contentRatings, contentRatingLabels } from './contentOptions';
 import cinevaLogo from '../../assets/brand/cineva-logo.svg';
 
 const mediaTrackLanguages = ['Malay', 'English', 'Mandarin', 'Tamil', 'Indonesian', 'Japanese', 'Korean', 'Thai'];
@@ -618,7 +618,7 @@ function ContentReview({
     title: '',
     contentType: 'MOVIE',
     description: '',
-    rating: 'P13',
+    rating: 'P12',
     genre: ['Drama'],
     category: 'Malay Drama',
     isExclusiveVip: false,
@@ -706,7 +706,7 @@ function ContentReview({
         title: '',
         contentType: 'MOVIE',
         description: '',
-        rating: 'P13',
+        rating: 'P12',
         genre: ['Drama'],
         category: 'Malay Drama',
         isExclusiveVip: false,
@@ -868,13 +868,13 @@ function ContentReview({
               </select>
             </label>
             <label>
-              Rating
+              Age rating
               <select
                 value={form.rating}
                 onChange={event => update('rating', event.target.value)}
               >
-                {['U', 'P12', 'P13', '16', '18'].map(value => (
-                  <option key={value}>{value}</option>
+                {contentRatings.map(value => (
+                  <option key={value} value={value}>{contentRatingLabels[value]}</option>
                 ))}
               </select>
             </label>
@@ -1035,9 +1035,9 @@ function ContentReview({
               <tr key={row.id}>
                 <td>
                   <div className="title-cell">
-                    <div className="poster">
-                      <Film size={16} />
-                    </div>
+                    {row.posterUrl
+                      ? <img className="review-queue-poster" src={row.posterUrl} alt={`${row.title} vertical poster`} />
+                      : <div className="poster"><Film size={16} /></div>}
                     <span>
                       <strong>{row.title}</strong>
                       <small>{row.category} · {row.genre}</small>
@@ -1134,12 +1134,12 @@ function ContentInspector({
         {detail && !loading && <>
           <div className="review-drawer-scroll">
             <div className="review-overview">
-              {detail.posterUrl ? <img className="review-poster" src={detail.posterUrl} alt={`${detail.title} poster`} /> : <div className="review-poster poster-fallback"><Film size={25} /></div>}
+              {detail.posterUrl ? <img className="review-poster" src={detail.posterUrl} alt={`${detail.title} vertical poster`} /> : <div className="review-poster poster-fallback"><Film size={25} /></div>}
               <div className="review-summary">
                 <Status value={detail.isArchived ? 'ARCHIVED' : detail.status} />
                 <h3>{detail.title}</h3>
                 <p>{detail.contentType} · {detail.category} · {detail.genre}</p>
-                <div className="review-tags"><span>Rating {detail.rating}</span>{detail.isExclusiveVip && <span>VIP exclusive</span>}{detail.isFeatured && <span>Featured</span>}</div>
+                <div className="review-tags"><span>Age rating {detail.rating}</span>{detail.isExclusiveVip && <span>VIP exclusive</span>}{detail.isFeatured && <span>Featured</span>}</div>
               </div>
             </div>
             <section className="detail-section">

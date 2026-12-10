@@ -85,6 +85,14 @@ function hasValidFileSignature(contentType: string, prefix: Buffer) {
   if (contentType === 'image/png') return prefix.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   if (contentType === 'image/webp') return prefix.length >= 12 && prefix.toString('ascii', 0, 4) === 'RIFF' && prefix.toString('ascii', 8, 12) === 'WEBP';
   if (contentType === 'video/mp4') return prefix.length >= 8 && prefix.toString('ascii', 4, 8) === 'ftyp';
+  if (contentType === 'audio/mp4') return prefix.length >= 8 && prefix.toString('ascii', 4, 8) === 'ftyp';
+  if (contentType === 'audio/mpeg' || contentType === 'audio/aac') {
+    return prefix.toString('ascii', 0, 3) === 'ID3' || (prefix.length >= 2 && prefix[0] === 0xff && (prefix[1] & 0xe0) === 0xe0);
+  }
+  if (contentType === 'audio/wav') return prefix.length >= 12 && prefix.toString('ascii', 0, 4) === 'RIFF' && prefix.toString('ascii', 8, 12) === 'WAVE';
+  const text = prefix.toString('utf8').replace(/^\uFEFF/, '').trimStart();
+  if (contentType === 'text/vtt') return text.startsWith('WEBVTT');
+  if (contentType === 'application/x-subrip') return /^\d+\s*\r?\n\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(text);
   return false;
 }
 
@@ -94,7 +102,13 @@ export async function storeLocalUpload(token: string, request: Readable, content
     request.resume();
     throw Object.assign(new Error('The uploaded file type or size does not match the upload request.'), { statusCode: 400 });
   }
-  const maximumBytes = claims.key.includes('/poster/') ? 10 * 1024 * 1024 : config.MEDIA_UPLOAD_MAX_BYTES;
+  const maximumBytes = claims.key.includes('/poster/')
+    ? 10 * 1024 * 1024
+    : claims.key.includes('/tracks/subtitles/')
+      ? 2 * 1024 * 1024
+      : claims.key.includes('/tracks/audio/')
+        ? 250 * 1024 * 1024
+        : config.MEDIA_UPLOAD_MAX_BYTES;
   if (claims.contentLength > maximumBytes) {
     request.resume();
     throw Object.assign(new Error('The uploaded file exceeds the configured size limit.'), { statusCode: 413 });
@@ -114,7 +128,7 @@ export async function storeLocalUpload(token: string, request: Readable, content
         callback(Object.assign(new Error('The uploaded file exceeds the requested size.'), { statusCode: 413 }));
         return;
       }
-      if (prefix.length < 12) prefix = Buffer.concat([prefix, chunk.subarray(0, 12 - prefix.length)]);
+      if (prefix.length < 4096) prefix = Buffer.concat([prefix, chunk.subarray(0, 4096 - prefix.length)]);
       callback(null, chunk);
     },
   });
@@ -177,6 +191,77 @@ export async function createCreatorPosterUpload(userId: string, contentType: str
   const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, Metadata: { 'expected-size': String(contentLength) } });
   const uploadUrl = await getS3SignedUrl(client, command, { expiresIn: 600, signableHeaders: new Set(['content-type', 'x-amz-meta-expected-size']) });
   return { uploadUrl, objectKey: key, contentType, requiredHeaders: { 'x-amz-meta-expected-size': String(contentLength) }, expiresInSeconds: 600 };
+}
+
+export type CreatorTrackKind = 'subtitle' | 'dubbedAudio';
+
+const creatorTrackContentTypes: Record<CreatorTrackKind, Record<string, string>> = {
+  subtitle: { 'text/vtt': 'vtt', 'application/x-subrip': 'srt' },
+  dubbedAudio: { 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'audio/wav': 'wav' },
+};
+
+const creatorTrackContentTypesByExtension: Record<CreatorTrackKind, Record<string, string>> = {
+  subtitle: { vtt: 'text/vtt', srt: 'application/x-subrip' },
+  dubbedAudio: { m4a: 'audio/mp4', mp3: 'audio/mpeg', aac: 'audio/aac', wav: 'audio/wav' },
+};
+
+function creatorTrackMaximumBytes(kind: CreatorTrackKind) {
+  return kind === 'subtitle' ? 2 * 1024 * 1024 : 250 * 1024 * 1024;
+}
+
+export async function createCreatorTrackUpload(userId: string, kind: CreatorTrackKind, contentType: string, contentLength: number) {
+  const extension = creatorTrackContentTypes[kind][contentType];
+  if (!extension) {
+    throw Object.assign(new Error(kind === 'subtitle'
+      ? 'Subtitle files must be WebVTT (.vtt) or SubRip (.srt).'
+      : 'Dubbed audio files must be M4A, MP3, AAC, or WAV.'), { statusCode: 400 });
+  }
+  const maximumBytes = creatorTrackMaximumBytes(kind);
+  if (!Number.isSafeInteger(contentLength) || contentLength < 1 || contentLength > maximumBytes) {
+    throw Object.assign(new Error(kind === 'subtitle'
+      ? 'Subtitle files must be no larger than 2 MB.'
+      : 'Dubbed audio files must be no larger than 250 MB.'), { statusCode: 413 });
+  }
+  const folder = kind === 'subtitle' ? 'subtitles' : 'audio';
+  const key = `creators/${userId}/tracks/${folder}/${randomUUID()}.${extension}`;
+  if (config.MEDIA_STORAGE_DRIVER === 'local') {
+    return { uploadUrl: createLocalUploadUrl(key, contentType, contentLength), objectKey: key, contentType, expiresInSeconds: uploadLifetimeSeconds };
+  }
+  const { client, bucket } = getStorageConfig();
+  const expectedSize = String(contentLength);
+  const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, Metadata: { 'expected-size': expectedSize } });
+  const requiredHeaders = { 'x-amz-meta-expected-size': expectedSize };
+  const uploadUrl = await getS3SignedUrl(client, command, {
+    expiresIn: 600,
+    signableHeaders: new Set(['content-type', 'x-amz-meta-expected-size']),
+  });
+  return { uploadUrl, objectKey: key, contentType, requiredHeaders, expiresInSeconds: 600 };
+}
+
+export async function verifyCreatorTrackUpload(userId: string, kind: CreatorTrackKind, objectKey: string) {
+  const folder = kind === 'subtitle' ? 'subtitles' : 'audio';
+  const prefix = `creators/${userId}/tracks/${folder}/`;
+  if (!objectKey.startsWith(prefix) || objectKey.includes('..')) {
+    throw Object.assign(new Error('The uploaded track does not belong to this creator.'), { statusCode: 403 });
+  }
+  const extension = objectKey.split('.').pop()?.toLowerCase() ?? '';
+  const expectedContentType = creatorTrackContentTypesByExtension[kind][extension];
+  if (!expectedContentType) {
+    throw Object.assign(new Error('The uploaded track file format is not supported.'), { statusCode: 400 });
+  }
+  const maximumBytes = creatorTrackMaximumBytes(kind);
+  const mediaReference = config.MEDIA_STORAGE_DRIVER === 'local'
+    ? await verifyLocalUpload(objectKey, prefix, maximumBytes)
+    : await (async () => {
+      const { client, bucket } = getStorageConfig();
+      const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));
+      const expectedSize = Number(result.Metadata?.['expected-size']);
+      if (result.ContentType !== expectedContentType || !result.ContentLength || result.ContentLength > maximumBytes || expectedSize !== result.ContentLength) {
+        throw Object.assign(new Error('The uploaded track is missing, has an invalid type, or exceeds the upload limit.'), { statusCode: 400 });
+      }
+      return `s3://${bucket}/${objectKey}`;
+    })();
+  return { mediaReference, format: extension };
 }
 
 export async function verifyCreatorPosterUpload(userId: string, objectKey: string) {

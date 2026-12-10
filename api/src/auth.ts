@@ -7,6 +7,7 @@ import { pool } from './db.js';
 import { trackSignupCode } from './engagement.js';
 
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(8) });
+export const adAgeRanges = ['18-24', '25-34', '35-44', '45-54', '55-64', '65+', '45+'] as const;
 export const registerSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().email(),
@@ -15,7 +16,7 @@ export const registerSchema = z.object({
 export const registerRequestSchema = registerSchema.extend({
   referralCode: z.string().trim().min(3).max(40).regex(/^[A-Za-z0-9_-]+$/).optional(),
   adPersonalizationEnabled: z.boolean().default(false),
-  adAgeRange: z.enum(['18-24', '25-34', '35-44', '45+']).nullable().default(null),
+  adAgeRange: z.enum(adAgeRanges).nullable().default(null),
   adGender: z.enum(['WOMAN', 'MAN', 'NON_BINARY', 'PREFER_NOT_TO_SAY']).nullable().default(null),
 }).superRefine((input, context) => {
   if (!input.adPersonalizationEnabled) return;
@@ -32,7 +33,7 @@ export interface AuthenticatedUser { id: string; name: string; email: string; ro
 interface AuthenticatedRequest extends Request { authenticatedUser?: AuthenticatedUser }
 interface RegistrationAdPreferences {
   enabled: boolean;
-  ageRange: '18-24' | '25-34' | '35-44' | '45+' | null;
+  ageRange: (typeof adAgeRanges)[number] | null;
   gender: 'WOMAN' | 'MAN' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY' | null;
 }
 

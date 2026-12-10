@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { keepLocalCopy, pick, types } from '@react-native-documents/picker';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 import Video, { ViewType } from 'react-native-video';
+import LinearGradient from 'react-native-linear-gradient';
 import {
   ActivityIndicator,
   BackHandler,
@@ -20,7 +21,6 @@ import {
   Image,
   Modal,
   PanResponder,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { TextInputProps, TextProps } from 'react-native';
@@ -28,11 +28,11 @@ import { DramaItem } from './src/data/models/Drama';
 import { COLORS } from './src/theme/colors';
 import { ProtectedVideoPlayer } from './src/components/ProtectedVideoPlayer';
 import { getDueAdBreak, PlaybackAdBreak } from './src/core/playback/adBreakSchedule';
-import { AdPayload, addCreatorEpisode, archiveCreatorContent, CoinWallet, createAdvertiserCampaign, createAdvertiserUpload, createCoinCheckout, createCreatorPosterUpload, createCreatorUpload, createSupportTicket, createVipCheckout, deleteCreatorContent, getAdPayload, getCatalog, getCoinWallet, getContinueWatching, getCreatorDashboard, getCurrentSubscription, getViewerProfile, listAdvertiserCampaigns, listSupportTickets, loginViewer, purchaseEpisodeWithCoins, recordAdClick, recordAdProgress, registerViewer, requestCreatorPayout, searchCatalog, setLocationAnalyticsEnabled, submitCreatorContent, updateCreatorContent, upgradeViewerRole, ViewerProfile, CreatorSubmission, ContinueWatchingItem, getNotifications, getNotificationPreferences, getReferralOverview, markAllNotificationsRead, markNotificationRead, updateNotificationPreferences, InAppNotification, NotificationPreferences, ReferralOverview, createIndustryConnection, createMarketplaceInterest, createMarketplaceProject, generateStoryIdea, getIndustryConnections, getIndustryPeople, getIndustryProfile, getMarketplaceInterests, getMarketplaceProjects, respondToIndustryConnection, saveIndustryProfile, updateMarketplaceInterest, IndustryConnection, IndustryPerson, IndustryProfile, MarketplaceInterest, MarketplaceProject, MarketplaceNeed } from './src/api/client';
+import { AdPayload, addCreatorEpisode, archiveCreatorContent, CoinWallet, createAdvertiserCampaign, createAdvertiserUpload, createCoinCheckout, createCreatorPosterUpload, createCreatorTrackUpload, createCreatorUpload, createSupportTicket, createVipCheckout, deleteCreatorContent, getAdPayload, getCatalog, getCoinWallet, getContinueWatching, getCreatorDashboard, getCurrentSubscription, getViewerProfile, listAdvertiserCampaigns, listSupportTickets, loginViewer, purchaseEpisodeWithCoins, recordAdClick, recordAdProgress, registerViewer, requestCreatorPayout, searchCatalog, setLocationAnalyticsEnabled, submitCreatorContent, updateCreatorContent, upgradeViewerRole, ViewerProfile, CreatorSubmission, ContinueWatchingItem, getNotifications, getNotificationPreferences, getReferralOverview, markAllNotificationsRead, markNotificationRead, updateNotificationPreferences, InAppNotification, NotificationPreferences, ReferralOverview, createIndustryConnection, createMarketplaceInterest, createMarketplaceProject, generateStoryIdea, getIndustryConnections, getIndustryPeople, getIndustryProfile, getMarketplaceInterests, getMarketplaceProjects, respondToIndustryConnection, saveIndustryProfile, updateMarketplaceInterest, IndustryConnection, IndustryPerson, IndustryProfile, MarketplaceInterest, MarketplaceProject, MarketplaceNeed } from './src/api/client';
 import { clearSession, readSession } from './src/core/security/sessionStorage';
 import { requestViewingLocationPermission } from './src/core/location/viewingLocation';
 import { formatDate } from './src/core/formatDate';
-import { CONTENT_CATEGORIES, CONTENT_GENRES } from './src/data/contentOptions';
+import { CONTENT_CATEGORIES, CONTENT_GENRES, CONTENT_RATINGS, CONTENT_RATING_LABELS, normalizeContentRating, type ContentRating } from './src/data/contentOptions';
 import { isShortEpisodeDuration } from './src/data/episodeDuration';
 import { getEpisodeNavigation } from './src/data/episodeNavigation';
 
@@ -41,7 +41,7 @@ const Text = ({ style, ...props }: TextProps) => {
   const fontSize = textStyle?.fontSize;
   return <NativeText {...props} style={[style, {
     fontFamily: textStyle?.fontFamily ?? Platform.select({ android: 'sans-serif', ios: 'System' }),
-    fontSize: Math.max((typeof fontSize === 'number' ? fontSize : 16) - 1, 11),
+    fontSize: Math.max(typeof fontSize === 'number' ? fontSize : 16, 12),
   }]} />;
 };
 
@@ -51,21 +51,23 @@ const TextInput = ({ style, ...props }: TextInputProps) => {
   const minHeight = inputStyle?.minHeight;
   return <NativeTextInput {...props} style={[style, {
     fontFamily: Platform.select({ android: 'sans-serif', ios: 'System' }),
-    fontSize: Math.max((typeof fontSize === 'number' ? fontSize : 16) - 1, 15),
+    fontSize: Math.max(typeof fontSize === 'number' ? fontSize : 16, 16),
     minHeight: Math.max(typeof minHeight === 'number' ? minHeight : 0, 52),
   }]} />;
 };
+
+function GradientButton({ children, style, compact = false, ...props }: React.ComponentProps<typeof TouchableOpacity> & { compact?: boolean }) {
+  return <TouchableOpacity {...props} activeOpacity={props.activeOpacity ?? 0.84} style={[styles.gradientButton, style]}>
+    <LinearGradient colors={['#66efff', '#7dc8ff', '#a78bfa']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.gradientButtonFill, compact && styles.gradientButtonCompact]}>
+      {children}
+    </LinearGradient>
+  </TouchableOpacity>;
+}
+
 const MEDIA_TRACK_LANGUAGES = ['Malay', 'English', 'Mandarin', 'Tamil', 'Indonesian', 'Japanese', 'Korean', 'Thai'];
 
 export default function App() {
   const insets = useSafeAreaInsets();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const verticalStageHeight = Math.min(windowWidth * (16 / 9), windowHeight * 0.68);
-  const verticalVideoStageStyle = {
-    width: verticalStageHeight * (9 / 16),
-    height: verticalStageHeight,
-    alignSelf: 'center' as const,
-  };
   const [activeTab, setActiveTab] = useState<'Home' | 'Search' | 'Creator' | 'Ads' | 'Profile'>('Home');
   const [currentScreen, setCurrentScreen] = useState<'Tabs' | 'Details' | 'Player' | 'Payout' | 'Upload' | 'Campaign' | 'Support' | 'Engagement' | 'EditCreatorContent' | 'AddCreatorEpisode' | 'IndustryHub'>('Tabs');
   const [catalog, setCatalog] = useState<DramaItem[]>([]);
@@ -79,10 +81,21 @@ export default function App() {
   const [episodeEnded, setEpisodeEnded] = useState(false);
   const [loadedVideoDuration, setLoadedVideoDuration] = useState<number | null>(null);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
-  const [adBreakPhase, setAdBreakPhase] = useState<'pre-roll' | PlaybackAdBreak | null>(null);
+  const [adBreakPhase, setAdBreakPhase] = useState<'pre-roll' | 'between-episodes' | PlaybackAdBreak | null>(null);
   const [adFullscreen, setAdFullscreen] = useState(false);
-  const activeAdBreak = useRef<'pre-roll' | PlaybackAdBreak | null>(null);
+  const [episodePaused, setEpisodePaused] = useState(false);
+  const activeAdBreak = useRef<'pre-roll' | 'between-episodes' | PlaybackAdBreak | null>(null);
   const playedAdBreaks = useRef(new Set<PlaybackAdBreak>());
+  const queueNextEpisodeRef = useRef<() => void>(() => undefined);
+  const episodeSwipeResponder = useRef<ReturnType<typeof PanResponder.create> | null>(null);
+  if (!episodeSwipeResponder.current) {
+    episodeSwipeResponder.current = PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_event, gesture) => gesture.dy < -12 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderRelease: (_event, gesture) => {
+        if (gesture.dy < -72) queueNextEpisodeRef.current();
+      },
+    });
+  }
   const [profile, setProfile] = useState<ViewerProfile | null>(null);
   const [coinWallet, setCoinWallet] = useState<CoinWallet | null>(null);
   const [coinWalletError, setCoinWalletError] = useState('');
@@ -183,10 +196,12 @@ export default function App() {
     setResumeAtSeconds(resumeAtSeconds);
     setResumeEpisodeId(episode.id);
     setEpisodeEnded(false);
+    setEpisodePaused(false);
     setLoadedVideoDuration(null);
     playedAdBreaks.current.clear();
-    activeAdBreak.current = 'pre-roll';
-    setAdBreakPhase('pre-roll');
+    const needsPreRoll = drama.contentType !== 'SERIES';
+    activeAdBreak.current = needsPreRoll ? 'pre-roll' : null;
+    setAdBreakPhase(needsPreRoll ? 'pre-roll' : null);
     setCurrentScreen('Player');
   };
 
@@ -234,7 +249,7 @@ export default function App() {
   };
 
   const handlePlaybackProgress = (currentTime: number, duration: number) => {
-    if (activeAdBreak.current !== null) return;
+    if (activeAdBreak.current !== null || selectedDrama?.contentType === 'SERIES') return;
     const dueBreak = getDueAdBreak(currentTime, duration, playedAdBreaks.current);
     if (dueBreak) {
       playedAdBreaks.current.add(dueBreak);
@@ -243,21 +258,45 @@ export default function App() {
     }
   };
 
-  const finishAdBreak = (phase: 'pre-roll' | PlaybackAdBreak) => {
+  const finishAdBreak = (phase: 'pre-roll' | 'between-episodes' | PlaybackAdBreak) => {
     if (activeAdBreak.current !== phase) return;
     activeAdBreak.current = null;
     setAdBreakPhase(null);
+    if (phase === 'between-episodes' && selectedDrama) {
+      const next = getEpisodeNavigation(selectedDrama.episodes, resumeEpisodeId).next;
+      if (next) startPlayback(selectedDrama, undefined, 0, next.id);
+    }
   };
   const episodeNavigation = getEpisodeNavigation(selectedDrama?.episodes ?? [], resumeEpisodeId);
   const { currentIndex: currentEpisodeIndex, current: currentEpisode, next: nextEpisode } = episodeNavigation;
+  const isSeriesFeed = currentScreen === 'Player' && selectedDrama?.contentType === 'SERIES';
+  const queueNextEpisode = () => {
+    if (!isSeriesFeed || !nextEpisode || activeAdBreak.current !== null) return;
+    setEpisodeEnded(true);
+    activeAdBreak.current = 'between-episodes';
+    setAdBreakPhase('between-episodes');
+  };
+  const handleEpisodeEnded = () => {
+    setEpisodeEnded(true);
+    if (isSeriesFeed && nextEpisode) {
+      activeAdBreak.current = 'between-episodes';
+      setAdBreakPhase('between-episodes');
+    }
+  };
+  queueNextEpisodeRef.current = queueNextEpisode;
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
-        barStyle="dark-content"
-        hidden={adFullscreen}
+        barStyle="light-content"
+        hidden={adFullscreen || isSeriesFeed}
         {...(Platform.OS === 'android' ? { backgroundColor: COLORS.bg } : {})}
       />
+      <View pointerEvents="none" style={styles.ambientBackground}>
+        <LinearGradient colors={['#070b17', '#10182d', '#0a1020']} locations={[0, 0.54, 1]} start={{ x: 0.08, y: 0 }} end={{ x: 0.92, y: 1 }} style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={['rgba(36, 207, 246, 0.20)', 'rgba(71, 128, 239, 0.08)', 'transparent']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.ambientAuroraTop} />
+        <LinearGradient colors={['transparent', 'rgba(129, 91, 255, 0.10)', 'rgba(41, 208, 235, 0.08)']} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={styles.ambientAuroraBottom} />
+      </View>
 
       {/* ===================== VIEW ROUTING ===================== */}
       {currentScreen === 'Details' && selectedDrama ? (
@@ -270,9 +309,9 @@ export default function App() {
           </View>
 
           <ScrollView contentContainerStyle={styles.detailsContent}>
-            <View style={styles.heroCard}>
-              <PosterImage uri={selectedDrama.posterUrl} title={selectedDrama.title} style={styles.heroPosterImage} />
-              <View style={styles.heroGradient}>
+            <View style={styles.detailHeroCard}>
+              <PosterImage uri={selectedDrama.posterHorizontalUrl ?? selectedDrama.posterUrl} title={selectedDrama.title} style={styles.detailHeroImage} />
+              <View style={styles.detailHeroCopy}>
                 <Text style={styles.heroDramaTitle}>{selectedDrama.title}</Text>
                 <Text style={styles.heroSub}>{selectedDrama.genre} • {selectedDrama.rating}</Text>
               </View>
@@ -343,28 +382,32 @@ export default function App() {
         </View>
       ) : currentScreen === 'Player' && selectedDrama ? (
         /* SCREEN 3: AUTHORIZED VIDEO PLAYER */
-        <View style={[styles.playerContainer, adFullscreen && styles.playerFullscreen]}>
-          {!adFullscreen && <View style={styles.playerTopBar}>
+        <View style={[styles.playerContainer, isSeriesFeed && styles.seriesFeedContainer, adFullscreen && styles.playerFullscreen]}>
+          {!adFullscreen && !isSeriesFeed && <View style={styles.playerTopBar}>
             <TouchableOpacity style={styles.headerBackButton} onPress={() => setCurrentScreen('Tabs')}>
               <Text style={styles.backBtnText}>‹ Back</Text>
             </TouchableOpacity>
             <Text style={styles.playerScreenTitle} numberOfLines={1}>{selectedDrama.title} ({selectedDrama.rating})</Text>
           </View>}
 
-          <View style={[
-            styles.videoStage,
-            selectedDrama.contentType === 'SERIES' && verticalVideoStageStyle,
-            adFullscreen && styles.videoStageFullscreen,
-          ]}>
+          <View
+            style={[
+              isSeriesFeed ? styles.seriesFeedVideoStage : styles.videoStage,
+              adFullscreen && styles.videoStageFullscreen,
+            ]}
+            {...(isSeriesFeed ? episodeSwipeResponder.current.panHandlers : {})}
+          >
             <ProtectedVideoPlayer
               key={currentEpisode?.id}
               episodeId={currentEpisode?.id ?? ''}
-              paused={adBreakPhase !== null}
+              paused={adBreakPhase !== null || episodePaused}
+              controls={!isSeriesFeed}
+              resizeMode="contain"
               startTime={resumeAtSeconds}
               onDurationChange={setLoadedVideoDuration}
               shareViewingLocation={profile.locationAnalyticsEnabled}
               onPlaybackProgress={handlePlaybackProgress}
-              onPlaybackEnded={() => setEpisodeEnded(true)}
+              onPlaybackEnded={handleEpisodeEnded}
             />
             {adBreakPhase !== null && <AdBreak
               key={adBreakPhase}
@@ -372,11 +415,31 @@ export default function App() {
               onComplete={() => { setAdFullscreen(false); finishAdBreak(adBreakPhase); }}
               onToggleFullscreen={() => setAdFullscreen(current => !current)}
             />}
-            <View pointerEvents="none" style={styles.watermarkContainer}>
+            {adBreakPhase === null && <View pointerEvents="none" style={styles.watermarkContainer}>
               <Text style={styles.watermarkText}>CINEVA</Text>
-            </View>
+            </View>}
+            {isSeriesFeed && !adFullscreen && adBreakPhase === null && <View pointerEvents="box-none" style={styles.seriesFeedOverlay}>
+              <View style={styles.seriesFeedTopBar}>
+                <TouchableOpacity accessibilityRole="button" style={styles.seriesFeedBackButton} onPress={() => setCurrentScreen('Tabs')}>
+                  <Text style={styles.seriesFeedBackText}>‹ Back</Text>
+                </TouchableOpacity>
+                <Text style={styles.seriesFeedCounter}>EP {currentEpisodeIndex + 1} / {selectedDrama.episodes.length}</Text>
+              </View>
+              <View style={styles.seriesFeedBottomPanel}>
+                <Text style={styles.seriesFeedTitle} numberOfLines={2}>{selectedDrama.title}</Text>
+                <Text style={styles.seriesFeedEpisode} numberOfLines={1}>{currentEpisode?.title}</Text>
+                <View style={styles.seriesFeedActionRow}>
+                  <TouchableOpacity accessibilityRole="button" style={styles.seriesFeedPauseButton} onPress={() => setEpisodePaused(value => !value)}>
+                    <Text style={styles.seriesFeedPauseText}>{episodePaused ? 'Play' : 'Pause'}</Text>
+                  </TouchableOpacity>
+                  {nextEpisode
+                    ? <Text style={styles.seriesFeedSwipeHint}>Swipe up for episode {currentEpisodeIndex + 2}</Text>
+                    : <Text style={styles.seriesFeedSwipeHint}>{episodeEnded ? 'Series complete' : 'Final episode'}</Text>}
+                </View>
+              </View>
+            </View>}
           </View>
-          {!adFullscreen && <ScrollView style={styles.playerInfoScroll} contentContainerStyle={styles.playerInfoContent}>
+          {!adFullscreen && !isSeriesFeed && <ScrollView style={styles.playerInfoScroll} contentContainerStyle={styles.playerInfoContent}>
             <Text style={styles.playerVideoTitle}>{selectedDrama.title}</Text>
             <Text style={styles.playerEpisodeTitle}>
               {selectedDrama.contentType === 'SERIES'
@@ -556,8 +619,13 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (profile: ViewerProf
             />
           </View>
           {signupAdPersonalization && <>
-            <SelectField label="Age range" value={signupAdAgeRange || 'Select age range'} options={['18-24', '25-34', '35-44', '45+']} onChange={setSignupAdAgeRange} />
-            <SelectField label="Gender" value={signupAdGender || 'Select gender'} options={['WOMAN', 'MAN', 'NON_BINARY', 'PREFER_NOT_TO_SAY']} onChange={setSignupAdGender} />
+            <SelectField label="Age range" value={signupAdAgeRange || 'Select age range'} options={['18-24', '25-34', '35-44', '45-54', '55-64', '65+']} onChange={setSignupAdAgeRange} />
+            <SelectField
+              label="Gender"
+              value={signupAdGender === 'WOMAN' ? 'Female' : signupAdGender === 'MAN' ? 'Male' : 'Select gender'}
+              options={['Female', 'Male']}
+              onChange={(gender) => setSignupAdGender(gender === 'Female' ? 'WOMAN' : 'MAN')}
+            />
           </>}
         </View>}
         {registering && <Text style={[styles.screenSubTitle, { marginTop: 14 }]}>Every new account starts as a Basic user. You can request more account roles from your profile.</Text>}
@@ -658,12 +726,16 @@ function PosterImage({ uri, title, style, badge }: { uri?: string; title: string
 function HomeTabView({ dramas, continueWatching, loading, error, onRetry, onSelect, onPlay, onContinueWatching, onSearch, onProfile }: { dramas: DramaItem[]; continueWatching: ContinueWatchingItem[]; loading: boolean; error: string | null; onRetry: () => void; onSelect: (d: DramaItem) => void; onPlay: (d: DramaItem) => void; onContinueWatching: (item: ContinueWatchingItem) => void; onSearch: () => void; onProfile: () => void }) {
   const [homeLane, setHomeLane] = useState('For You');
   const isMalaysianOriginal = (drama: DramaItem) => ['Malay Drama', 'Original Series'].includes(drama.category);
-  const homeLanes = ['For You', 'Malaysian Originals', 'Movies', 'Series', 'Music Videos', 'Trending', 'New'];
+  const isAiDrama = (drama: DramaItem) => drama.contentType === 'SERIES'
+    && (drama.category === 'AI Drama' || /\bAI\b/i.test(drama.tag ?? ''));
+  const isLocalMusicVideo = (drama: DramaItem) => /^music video$/i.test(drama.category);
+  const homeLanes = ['For You', 'Malaysian Originals', 'AI Dramas', 'Movies', 'Series', 'Local Music Videos', 'Trending', 'New'];
   const laneDramas = dramas.filter(drama => {
     if (homeLane === 'Malaysian Originals') return isMalaysianOriginal(drama);
+    if (homeLane === 'AI Dramas') return isAiDrama(drama);
     if (homeLane === 'Movies') return drama.contentType === 'MOVIE';
     if (homeLane === 'Series') return drama.contentType === 'SERIES';
-    if (homeLane === 'Music Videos') return /music\s*videos?/i.test(drama.category);
+    if (homeLane === 'Local Music Videos') return isLocalMusicVideo(drama);
     return true;
   });
   const visibleDramas = homeLane === 'Trending'
@@ -675,22 +747,32 @@ function HomeTabView({ dramas, continueWatching, loading, error, onRetry, onSele
   const rankedDramas = [...visibleDramas].filter((drama) => !drama.progress).sort((a, b) => b.trendingViews - a.trendingViews).slice(0, 10);
   const malaysianOriginals = homeDramas.filter(isMalaysianOriginal).slice(0, 10);
   const newReleases = [...homeDramas].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 10);
-  const musicVideos = homeDramas.filter((drama) => /music\s*videos?/i.test(drama.category)).slice(0, 10);
-  const renderRail = (title: string, items: DramaItem[]) => items.length > 0 && <>
-    <View style={styles.sectionTitleRow}>
-      <Text style={styles.sectionHeaderTitle}>{title}</Text>
-    </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.railList}>
-      {items.map((drama) => (
-        <TouchableOpacity key={drama.id} style={styles.popularCard} onPress={() => onSelect(drama)}>
-          <View style={styles.popularPosterFrame}>
-            <PosterImage uri={drama.posterUrl} title={drama.title} style={styles.popularPosterPlaceholder} />
-          </View>
-          <Text numberOfLines={2} style={styles.popularCardTitle}>{drama.title}</Text>
+  const trendingAiDramas = [...laneDramas].filter(isAiDrama).sort((a, b) => b.trendingViews - a.trendingViews).slice(0, 10);
+  const localMusicVideos = laneDramas.filter(isLocalMusicVideo).slice(0, 10);
+  const renderRail = (title: string, items: DramaItem[], emptyMessage?: string) => {
+    const showEmptyState = !loading && !error && items.length === 0 && !!emptyMessage;
+    if (items.length === 0 && !showEmptyState) return null;
+    return <>
+      <View style={styles.sectionTitleRow}>
+        <Text style={styles.sectionHeaderTitle}>{title}</Text>
+      </View>
+      {items.length > 0 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.railList}>
+        {items.map((drama) => (
+          <TouchableOpacity key={drama.id} style={styles.popularCard} onPress={() => onSelect(drama)}>
+            <View style={styles.popularPosterFrame}>
+              <PosterImage uri={drama.posterUrl} title={drama.title} style={styles.popularPosterPlaceholder} />
+            </View>
+            <Text numberOfLines={2} style={styles.popularCardTitle}>{drama.title}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView> : <View style={styles.homeCollectionEmpty}>
+        <Text style={styles.homeCollectionEmptyText}>{emptyMessage}</Text>
+        <TouchableOpacity accessibilityRole="button" onPress={onSearch}>
+          <Text style={styles.homeCollectionBrowse}>Explore titles ›</Text>
         </TouchableOpacity>
-      ))}
-    </ScrollView>
-  </>;
+      </View>}
+    </>;
+  };
   const renderRankedRail = () => rankedDramas.length > 0 && <>
     <View style={styles.sectionTitleRow}>
       <Text style={styles.sectionHeaderTitle}>Top Videos</Text>
@@ -741,7 +823,7 @@ function HomeTabView({ dramas, continueWatching, loading, error, onRetry, onSele
       {/* Hero Banner */}
       {visibleDramas[0] && <View style={styles.heroCard}>
         <View style={styles.heroArtwork}>
-          <PosterImage uri={visibleDramas[0].posterUrl ?? visibleDramas[0].posterHorizontalUrl} title={visibleDramas[0].title} style={styles.heroPosterImage} />
+          <PosterImage uri={visibleDramas[0].posterHorizontalUrl ?? visibleDramas[0].posterUrl} title={visibleDramas[0].title} style={styles.heroPosterImage} />
           <View style={styles.heroBadge}><Text style={styles.heroBadgeText}>{visibleDramas[0].contentType === 'SERIES' ? 'FEATURED SERIES' : 'FEATURED FILM'}</Text></View>
         </View>
         <View style={styles.heroGradient}>
@@ -781,7 +863,8 @@ function HomeTabView({ dramas, continueWatching, loading, error, onRetry, onSele
       )}
 
       {renderRankedRail()}
-      {renderRail('Music Videos', musicVideos)}
+      {renderRail('Trending AI Dramas', trendingAiDramas, ['For You', 'Trending', 'New', 'AI Dramas'].includes(homeLane) ? 'AI series picks will appear here as they join the catalog.' : undefined)}
+      {renderRail('Local Music Videos', localMusicVideos, ['For You', 'Trending', 'New', 'Local Music Videos'].includes(homeLane) ? 'Malaysian music videos will appear here as they join the catalog.' : undefined)}
       {renderRail('Malaysian Originals', malaysianOriginals)}
       {renderRail('Fresh Drops', newReleases)}
       {!loading && !error && visibleDramas.length === 0 && <Text style={styles.emptyCatalog}>No titles found.</Text>}
@@ -2028,12 +2111,13 @@ function PayoutScreen({ onBack }: { onBack: () => void }) {
   </ScrollView></View>;
 }
 
-function SelectField({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) {
+function SelectField({ label, value, options, onChange, optionLabels }: { label: string; value: string; options: string[]; onChange: (value: string) => void; optionLabels?: Partial<Record<string, string>> }) {
   const [visible, setVisible] = useState(false);
+  const selectedLabel = optionLabels?.[value] ?? value;
   return <View style={styles.flowField}>
     <Text style={styles.flowLabel}>{label}</Text>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} style={styles.selectField} onPress={() => setVisible(true)}>
-      <Text style={styles.selectValue}>{value}</Text><Text style={styles.selectChevron}>⌄</Text>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label}: ${selectedLabel}`} style={styles.selectField} onPress={() => setVisible(true)}>
+      <Text style={styles.selectValue}>{selectedLabel}</Text><Text style={styles.selectChevron}>⌄</Text>
     </TouchableOpacity>
     <Modal visible={visible} transparent animationType="fade" onRequestClose={() => setVisible(false)}>
       <View style={styles.selectModalBackdrop}>
@@ -2041,7 +2125,7 @@ function SelectField({ label, value, options, onChange }: { label: string; value
           <Text style={styles.selectModalTitle}>{label}</Text>
           <ScrollView style={{ maxHeight: 360 }}>
             {options.map((option) => <TouchableOpacity key={option} style={styles.selectOption} onPress={() => { onChange(option); setVisible(false); }}>
-              <Text style={[styles.selectOptionText, option === value && styles.selectOptionTextSelected]}>{option}</Text>
+              <Text style={[styles.selectOptionText, option === value && styles.selectOptionTextSelected]}>{optionLabels?.[option] ?? option}</Text>
               {option === value && <Text style={styles.selectCheck}>✓</Text>}
             </TouchableOpacity>)}
           </ScrollView>
@@ -2103,6 +2187,14 @@ function MultiSelectField({ label, values, options, onChange, hint = 'Choose one
 
 type CreatorVideoFile = { path: string; name: string; size: number };
 type CreatorPosterFile = CreatorVideoFile & { contentType: string };
+type CreatorTrackKind = 'subtitle' | 'dubbedAudio';
+type CreatorTrackFile = CreatorVideoFile & {
+  kind: CreatorTrackKind;
+  language: string;
+  contentType: string;
+  format: 'vtt' | 'srt' | 'm4a' | 'mp3' | 'aac' | 'wav';
+};
+type UploadedCreatorTrack = { kind: CreatorTrackKind; language: string; mediaKey: string };
 
 async function pickCreatorPoster(): Promise<CreatorPosterFile> {
   const [picked] = await pick({ type: [types.images], mode: 'import' });
@@ -2152,18 +2244,112 @@ async function uploadCreatorPoster(poster: CreatorPosterFile, onProgress?: (prog
   return upload.objectKey;
 }
 
+async function pickCreatorTrack(kind: CreatorTrackKind, language: string): Promise<CreatorTrackFile> {
+  const [picked] = await pick({ type: [kind === 'subtitle' ? types.allFiles : types.audio], mode: 'import' });
+  const name = picked.name?.trim() || decodeURIComponent(picked.uri.split('/').pop()?.split('?')[0] ?? 'track');
+  const extension = name.toLowerCase().split('.').pop() ?? '';
+  const contentTypes: Record<string, CreatorTrackFile['contentType']> = kind === 'subtitle'
+    ? { vtt: 'text/vtt', srt: 'application/x-subrip' }
+    : { m4a: 'audio/mp4', mp3: 'audio/mpeg', aac: 'audio/aac', wav: 'audio/wav' };
+  const contentType = contentTypes[extension];
+  if (!contentType) {
+    throw new Error(kind === 'subtitle'
+      ? 'Choose a WebVTT (.vtt) or SubRip (.srt) subtitle file.'
+      : 'Choose an M4A, MP3, AAC, or WAV dubbed-audio file.');
+  }
+  const [copy] = await keepLocalCopy({ files: [{ uri: picked.uri, fileName: name }], destination: 'cachesDirectory' });
+  if (copy.status !== 'success') throw new Error(copy.copyError || 'Unable to access the selected track file.');
+  const path = copy.localUri.replace(/^file:\/\//, '');
+  const file = await ReactNativeBlobUtil.fs.stat(path);
+  const size = picked.size && picked.size > 0 ? picked.size : Number(file.size);
+  const maximumBytes = kind === 'subtitle' ? 2 * 1024 * 1024 : 250 * 1024 * 1024;
+  if (!Number.isSafeInteger(size) || size < 1 || size > maximumBytes) {
+    throw new Error(kind === 'subtitle' ? 'Subtitle files must be 2 MB or smaller.' : 'Dubbed audio files must be 250 MB or smaller.');
+  }
+  return { path, name, size, kind, language, contentType, format: extension as CreatorTrackFile['format'] };
+}
+
+async function uploadCreatorTrackFile(track: CreatorTrackFile, onProgress: (progress: number) => void): Promise<UploadedCreatorTrack> {
+  const upload = await createCreatorTrackUpload(track.kind, track.contentType, track.size);
+  const result = await ReactNativeBlobUtil.fetch('PUT', upload.uploadUrl,
+    { 'Content-Type': upload.contentType, ...upload.requiredHeaders },
+    ReactNativeBlobUtil.wrap(track.path))
+    .uploadProgress({ interval: 500 }, (written, total) => onProgress(Math.round(written / Math.max(1, total) * 100)));
+  if (result.info().status < 200 || result.info().status >= 300) {
+    throw new Error(describeUploadFailure(track.kind === 'subtitle' ? 'Subtitle upload' : 'Dubbed-audio upload', result.info().status, result.data));
+  }
+  return { kind: track.kind, language: track.language, mediaKey: upload.objectKey };
+}
+
+async function uploadCreatorTrackFiles(tracks: CreatorTrackFile[], onProgress: (progress: number) => void) {
+  if (tracks.length === 0) return [] as UploadedCreatorTrack[];
+  const progressByTrack = tracks.map(() => 0);
+  return Promise.all(tracks.map((track, index) => uploadCreatorTrackFile(track, (progress) => {
+    progressByTrack[index] = progress;
+    onProgress(Math.round(progressByTrack.reduce((total, value) => total + value, 0) / tracks.length));
+  })));
+}
+
+function MediaTrackUploadFields({ subtitleTracks, onSubtitleTracksChange, dubbedAudioTracks, onDubbedAudioTracksChange, disabled, onError }: {
+  subtitleTracks: CreatorTrackFile[];
+  onSubtitleTracksChange: React.Dispatch<React.SetStateAction<CreatorTrackFile[]>>;
+  dubbedAudioTracks: CreatorTrackFile[];
+  onDubbedAudioTracksChange: React.Dispatch<React.SetStateAction<CreatorTrackFile[]>>;
+  disabled: boolean;
+  onError: (message: string) => void;
+}) {
+  const [subtitleLanguage, setSubtitleLanguage] = useState<string>(MEDIA_TRACK_LANGUAGES[0]);
+  const [dubbingLanguage, setDubbingLanguage] = useState<string>(MEDIA_TRACK_LANGUAGES[0]);
+
+  async function addTrack(kind: CreatorTrackKind, language: string) {
+    onError('');
+    try {
+      const track = await pickCreatorTrack(kind, language);
+      const update = kind === 'subtitle' ? onSubtitleTracksChange : onDubbedAudioTracksChange;
+      update(current => [...current.filter(item => item.language !== language), track]);
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Unable to select the track file.');
+    }
+  }
+
+  return <View style={styles.flowField}>
+    <Text style={styles.flowLabel}>Subtitle and dubbed-audio files</Text>
+    <Text style={styles.multiSelectHint}>Subtitles: .vtt or .srt. Dubs: .m4a, .mp3, .aac, or .wav. Add one file for each language.</Text>
+    <SelectField label="Subtitle language" value={subtitleLanguage} options={[...MEDIA_TRACK_LANGUAGES]} onChange={setSubtitleLanguage} />
+    <TouchableOpacity style={styles.secondaryFlowBtn} disabled={disabled} onPress={() => void addTrack('subtitle', subtitleLanguage)}>
+      <Text style={styles.secondaryFlowText}>{subtitleTracks.find(track => track.language === subtitleLanguage)?.name ?? `Choose ${subtitleLanguage} subtitle file`}</Text>
+    </TouchableOpacity>
+    {subtitleTracks.map(track => <View key={`subtitle-${track.language}`} style={styles.mediaTrackFileRow}>
+      <Text numberOfLines={1} style={styles.mediaTrackFileName}>{track.language} subtitles · {track.name}</Text>
+      <TouchableOpacity disabled={disabled} accessibilityRole="button" accessibilityLabel={`Remove ${track.language} subtitles`} onPress={() => onSubtitleTracksChange(current => current.filter(item => item.language !== track.language))}>
+        <Text style={styles.mediaTrackRemove}>Remove</Text>
+      </TouchableOpacity>
+    </View>)}
+    <SelectField label="Dubbing language" value={dubbingLanguage} options={[...MEDIA_TRACK_LANGUAGES]} onChange={setDubbingLanguage} />
+    <TouchableOpacity style={styles.secondaryFlowBtn} disabled={disabled} onPress={() => void addTrack('dubbedAudio', dubbingLanguage)}>
+      <Text style={styles.secondaryFlowText}>{dubbedAudioTracks.find(track => track.language === dubbingLanguage)?.name ?? `Choose ${dubbingLanguage} dubbed audio`}</Text>
+    </TouchableOpacity>
+    {dubbedAudioTracks.map(track => <View key={`dub-${track.language}`} style={styles.mediaTrackFileRow}>
+      <Text numberOfLines={1} style={styles.mediaTrackFileName}>{track.language} dub · {track.name}</Text>
+      <TouchableOpacity disabled={disabled} accessibilityRole="button" accessibilityLabel={`Remove ${track.language} dub`} onPress={() => onDubbedAudioTracksChange(current => current.filter(item => item.language !== track.language))}>
+        <Text style={styles.mediaTrackRemove}>Remove</Text>
+      </TouchableOpacity>
+    </View>)}
+  </View>;
+}
+
 function UploadScreen({ onBack }: { onBack: () => void }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [genre, setGenre] = useState<string[]>(['Drama']);
   const [category, setCategory] = useState('Malay Drama');
-  const [rating, setRating] = useState('P13');
+  const [rating, setRating] = useState<ContentRating>('P12');
   const [episodeTitle, setEpisodeTitle] = useState('');
-  const [durationSeconds, setDurationSeconds] = useState('');
+  const [durationSeconds, setDurationSeconds] = useState('45');
   const [contentType, setContentType] = useState<'MOVIE' | 'SERIES'>('SERIES');
   const [isExclusiveVip, setIsExclusiveVip] = useState(false);
-  const [subtitleLanguages, setSubtitleLanguages] = useState<string[]>([]);
-  const [dubbingLanguages, setDubbingLanguages] = useState<string[]>([]);
+  const [subtitleTracks, setSubtitleTracks] = useState<CreatorTrackFile[]>([]);
+  const [dubbedAudioTracks, setDubbedAudioTracks] = useState<CreatorTrackFile[]>([]);
   const [video, setVideo] = useState<{ path: string; name: string; size: number } | null>(null);
   const [poster, setPoster] = useState<CreatorPosterFile | null>(null);
   const [posterHorizontal, setPosterHorizontal] = useState<CreatorPosterFile | null>(null);
@@ -2203,7 +2389,7 @@ function UploadScreen({ onBack }: { onBack: () => void }) {
       return;
     }
     if (contentType === 'SERIES' && !isShortEpisodeDuration(episodeDuration)) {
-      setNotice('Series episodes must be between 2 and 5 minutes (120–300 seconds).');
+      setNotice('Series episodes must be between 30 and 60 seconds.');
       return;
     }
     setBusy(true);
@@ -2217,10 +2403,13 @@ function UploadScreen({ onBack }: { onBack: () => void }) {
 
       const upload = await createCreatorUpload(video.size);
       const result = await ReactNativeBlobUtil.fetch('PUT', upload.uploadUrl, { 'Content-Type': upload.contentType }, ReactNativeBlobUtil.wrap(video.path))
-        .uploadProgress({ interval: 500 }, (written, total) => setProgress(Math.min(100, 20 + Math.round(written / Math.max(1, total) * 80))));
+        .uploadProgress({ interval: 500 }, (written, total) => setProgress(Math.min(75, 20 + Math.round(written / Math.max(1, total) * 55))));
       if (result.info().status < 200 || result.info().status >= 300) throw new Error(describeUploadFailure('Video upload', result.info().status, result.data));
-      await submitCreatorContent({ title: title.trim(), contentType, description: description.trim(), posterKey, posterHorizontalKey, rating, genre, category, episodeTitle: contentType === 'MOVIE' ? title.trim() : episodeTitle.trim(), durationSeconds: episodeDuration, mediaKey: upload.objectKey, isExclusiveVip, subtitleLanguages, dubbingLanguages });
-      Alert.alert('Submission received', 'Your video and metadata were saved for content review.');
+      const uploadedTracks = await uploadCreatorTrackFiles([...subtitleTracks, ...dubbedAudioTracks], amount => setProgress(75 + Math.round(amount * 0.25)));
+      const uploadedSubtitles = uploadedTracks.filter(track => track.kind === 'subtitle').map(({ language, mediaKey }) => ({ language, mediaKey }));
+      const uploadedDubs = uploadedTracks.filter(track => track.kind === 'dubbedAudio').map(({ language, mediaKey }) => ({ language, mediaKey }));
+      await submitCreatorContent({ title: title.trim(), contentType, description: description.trim(), posterKey, posterHorizontalKey, rating, genre, category, episodeTitle: contentType === 'MOVIE' ? title.trim() : episodeTitle.trim(), durationSeconds: episodeDuration, mediaKey: upload.objectKey, isExclusiveVip, subtitleLanguages: uploadedSubtitles.map(track => track.language), dubbingLanguages: uploadedDubs.map(track => track.language), subtitleTracks: uploadedSubtitles, dubbedAudioTracks: uploadedDubs });
+      Alert.alert('Submission received', 'Your video and selected subtitle or dubbed-audio files were saved for content review.');
       onBack();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Unable to upload this submission.');
@@ -2231,24 +2420,22 @@ function UploadScreen({ onBack }: { onBack: () => void }) {
 
   return <View style={styles.flowScreen}><FlowHeader title="Upload content" onBack={onBack} /><ScrollView contentContainerStyle={styles.flowContent}>
     <Text style={styles.screenMainTitle}>Submit a video</Text>
-    <Text style={styles.screenSubTitle}>Submit an MP4 with vertical and horizontal posters. Series are made for vertical 9:16 viewing, with 2–5 minute episodes. Content is reviewed before it appears in the catalog.</Text>
-    <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={chooseVideo}><Text style={styles.secondaryFlowText}>{video ? `${video.name} • ${(video.size / 1048576).toFixed(1)} MB` : 'Choose MP4 video'}</Text></TouchableOpacity>
+    <Text style={styles.screenSubTitle}>Submit an MP4 in portrait or landscape orientation, plus vertical and horizontal posters. Series episodes are 30–60 seconds and reviewed before they appear in the catalog.</Text>
+    <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={chooseVideo}><Text style={styles.secondaryFlowText}>{video ? `${video.name} • ${(video.size / 1048576).toFixed(1)} MB` : 'Choose MP4 video (portrait or landscape)'}</Text></TouchableOpacity>
     <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={() => choosePoster(setPoster)}><Text style={styles.secondaryFlowText}>{poster ? `Vertical poster · ${poster.name} • ${(poster.size / 1048576).toFixed(1)} MB` : 'Choose vertical poster (portrait)'}</Text></TouchableOpacity>
     <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={() => choosePoster(setPosterHorizontal)}><Text style={styles.secondaryFlowText}>{posterHorizontal ? `Horizontal poster · ${posterHorizontal.name} • ${(posterHorizontal.size / 1048576).toFixed(1)} MB` : 'Choose horizontal poster (landscape)'}</Text></TouchableOpacity>
-    <View style={styles.heroBtnRow}>{(['SERIES', 'MOVIE'] as const).map((type) => <TouchableOpacity key={type} disabled={busy} style={[styles.chip, contentType === type && styles.chipActive]} onPress={() => setContentType(type)}><Text style={[styles.chipText, contentType === type && styles.chipTextActive]}>{type}</Text></TouchableOpacity>)}</View>
+    <View style={styles.heroBtnRow}>{(['SERIES', 'MOVIE'] as const).map((type) => <TouchableOpacity key={type} disabled={busy} style={[styles.chip, contentType === type && styles.chipActive]} onPress={() => { setContentType(type); setDurationSeconds(type === 'SERIES' ? '45' : '2400'); }}><Text style={[styles.chipText, contentType === type && styles.chipTextActive]}>{type}</Text></TouchableOpacity>)}</View>
     <View style={styles.flowField}><Text style={styles.flowLabel}>Title</Text><TextInput value={title} onChangeText={setTitle} editable={!busy} maxLength={255} style={styles.flowInput} /></View>
     {contentType === 'SERIES' && <View style={styles.flowField}><Text style={styles.flowLabel}>First episode title</Text><TextInput value={episodeTitle} onChangeText={setEpisodeTitle} editable={!busy} maxLength={255} style={styles.flowInput} /></View>}
     <View style={styles.flowField}><Text style={styles.flowLabel}>Synopsis</Text><TextInput value={description} onChangeText={setDescription} editable={!busy} maxLength={5000} style={[styles.flowInput, styles.flowTextArea]} multiline textAlignVertical="top" /></View>
     <MultiSelectField label="Genre" values={genre} options={[...CONTENT_GENRES]} onChange={setGenre} />
     <SelectField label="Category" value={category} options={[...CONTENT_CATEGORIES]} onChange={setCategory} />
-    <SelectField label="Rating" value={rating} options={['U', 'P12', 'P13', '16', '18']} onChange={setRating} />
-    <View style={styles.flowField}><Text style={styles.flowLabel}>{contentType === 'SERIES' ? 'Episode duration (120–300 seconds)' : 'Duration (seconds)'}</Text><TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} maxLength={5} style={styles.flowInput} keyboardType="number-pad" /></View>
-    <Text style={styles.screenSubTitle}>Select languages included in the release. These are saved as metadata; separate subtitle/audio track files are not uploaded or playable yet.</Text>
-    <MultiSelectField label="Subtitle languages" values={subtitleLanguages} options={MEDIA_TRACK_LANGUAGES} onChange={setSubtitleLanguages} hint="Choose languages present in the release." />
-    <MultiSelectField label="Dubbing audio languages" values={dubbingLanguages} options={MEDIA_TRACK_LANGUAGES} onChange={setDubbingLanguages} hint="Choose languages present in the release." />
+    <SelectField label="Age rating" value={rating} options={[...CONTENT_RATINGS]} optionLabels={CONTENT_RATING_LABELS} onChange={value => setRating(normalizeContentRating(value))} />
+    <View style={styles.flowField}><Text style={styles.flowLabel}>{contentType === 'SERIES' ? 'Episode duration (30–60 seconds)' : 'Duration (seconds)'}</Text><TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} maxLength={5} style={styles.flowInput} keyboardType="number-pad" /></View>
+    <MediaTrackUploadFields subtitleTracks={subtitleTracks} onSubtitleTracksChange={setSubtitleTracks} dubbedAudioTracks={dubbedAudioTracks} onDubbedAudioTracksChange={setDubbedAudioTracks} disabled={busy} onError={setNotice} />
     <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: isExclusiveVip }} style={styles.secondaryFlowBtn} disabled={busy} onPress={() => setIsExclusiveVip(!isExclusiveVip)}><Text style={styles.secondaryFlowText}>{isExclusiveVip ? '☑ VIP exclusive' : '☐ VIP exclusive'}</Text></TouchableOpacity>
     {busy && <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: progress }} style={styles.uploadProgress}><View style={[styles.uploadProgressFill, { width: `${progress}%` }]} /></View>}
-    {busy && <Text style={styles.screenSubTitle}>Uploading posters and video: {progress}%</Text>}
+    {busy && <Text style={styles.screenSubTitle}>Uploading posters, video, and tracks: {progress}%</Text>}
     {!!notice && <Text style={[styles.screenSubTitle, { marginTop: 12 }]}>{notice}</Text>}
     <TouchableOpacity style={styles.cyanPrimaryBtn} disabled={busy} onPress={submit}><Text style={styles.cyanPrimaryBtnText}>{busy ? 'Uploading...' : 'Upload and submit for review'}</Text></TouchableOpacity>
   </ScrollView></View>;
@@ -2268,9 +2455,9 @@ function AddCreatorEpisodeScreen({ submission, onBack, onSaved }: {
   onSaved: () => void;
 }) {
   const [title, setTitle] = useState('');
-  const [durationSeconds, setDurationSeconds] = useState('');
-  const [subtitleLanguages, setSubtitleLanguages] = useState<string[]>([]);
-  const [dubbingLanguages, setDubbingLanguages] = useState<string[]>([]);
+  const [durationSeconds, setDurationSeconds] = useState('45');
+  const [subtitleTracks, setSubtitleTracks] = useState<CreatorTrackFile[]>([]);
+  const [dubbedAudioTracks, setDubbedAudioTracks] = useState<CreatorTrackFile[]>([]);
   const [video, setVideo] = useState<CreatorVideoFile | null>(null);
   const [progress, setProgress] = useState(0);
   const [notice, setNotice] = useState('');
@@ -2294,15 +2481,18 @@ function AddCreatorEpisodeScreen({ submission, onBack, onSaved }: {
   async function submit() {
     const duration = Number(durationSeconds);
     if (!video || !title.trim() || !isShortEpisodeDuration(duration)) {
-      setNotice('Choose an MP4, enter an episode title, and set a duration between 2 and 5 minutes (120–300 seconds).');
+      setNotice('Choose an MP4, enter an episode title, and set a duration between 30 and 60 seconds.');
       return;
     }
     setBusy(true);
     setNotice('');
     setProgress(0);
     try {
-      const mediaKey = await uploadCreatorVideoFile(video, setProgress);
-      const result = await addCreatorEpisode(submission.id, { title: title.trim(), durationSeconds: duration, mediaKey, subtitleLanguages, dubbingLanguages });
+      const mediaKey = await uploadCreatorVideoFile(video, amount => setProgress(Math.round(amount * 0.7)));
+      const uploadedTracks = await uploadCreatorTrackFiles([...subtitleTracks, ...dubbedAudioTracks], amount => setProgress(70 + Math.round(amount * 0.3)));
+      const uploadedSubtitles = uploadedTracks.filter(track => track.kind === 'subtitle').map(({ language, mediaKey: key }) => ({ language, mediaKey: key }));
+      const uploadedDubs = uploadedTracks.filter(track => track.kind === 'dubbedAudio').map(({ language, mediaKey: key }) => ({ language, mediaKey: key }));
+      const result = await addCreatorEpisode(submission.id, { title: title.trim(), durationSeconds: duration, mediaKey, subtitleLanguages: uploadedSubtitles.map(track => track.language), dubbingLanguages: uploadedDubs.map(track => track.language), subtitleTracks: uploadedSubtitles, dubbedAudioTracks: uploadedDubs });
       Alert.alert('Episode submitted', `Episode ${result.episodeNumber} was added to “${submission.title}” and the series was sent for review.`);
       onSaved();
     } catch (error) {
@@ -2316,7 +2506,7 @@ function AddCreatorEpisodeScreen({ submission, onBack, onSaved }: {
     <FlowHeader title="Add episode" onBack={onBack} />
     <ScrollView contentContainerStyle={styles.flowContent}>
       <Text style={styles.screenMainTitle}>Add to {submission.title}</Text>
-      <Text style={styles.screenSubTitle}>Next episode number: {submission.episodeCount + 1}. Keep episodes vertical (9:16) and 2–5 minutes; ongoing stories can grow to 50+ episodes. New episodes are reviewed before they are published.</Text>
+      <Text style={styles.screenSubTitle}>Next episode number: {submission.episodeCount + 1}. Episodes can be portrait or landscape and must be 30–60 seconds; ongoing stories can grow to 50+ episodes. New episodes are reviewed before they are published.</Text>
       <View style={styles.flowField}>
         <Text style={styles.flowLabel}>Episode title</Text>
         <TextInput value={title} onChangeText={setTitle} editable={!busy} maxLength={255} placeholder="Enter an episode title" placeholderTextColor={COLORS.textDim} style={styles.flowInput} />
@@ -2324,18 +2514,16 @@ function AddCreatorEpisodeScreen({ submission, onBack, onSaved }: {
       <View style={styles.flowField}>
         <Text style={styles.flowLabel}>Video</Text>
         <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={chooseVideo}>
-          <Text style={styles.secondaryFlowText}>{video ? `${video.name} • ${(video.size / 1048576).toFixed(1)} MB` : 'Choose MP4 video'}</Text>
+          <Text style={styles.secondaryFlowText}>{video ? `${video.name} • ${(video.size / 1048576).toFixed(1)} MB` : 'Choose MP4 video (portrait or landscape)'}</Text>
         </TouchableOpacity>
       </View>
       <View style={styles.flowField}>
         <Text style={styles.flowLabel}>Duration (seconds)</Text>
-        <TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} maxLength={5} keyboardType="number-pad" placeholder="120–300" placeholderTextColor={COLORS.textDim} style={styles.flowInput} />
+        <TextInput value={durationSeconds} onChangeText={setDurationSeconds} editable={!busy} maxLength={2} keyboardType="number-pad" placeholder="30–60" placeholderTextColor={COLORS.textDim} style={styles.flowInput} />
       </View>
-      <Text style={styles.screenSubTitle}>Select languages included in the release. These are saved as metadata; separate subtitle/audio track files are not uploaded or playable yet.</Text>
-      <MultiSelectField label="Subtitle languages" values={subtitleLanguages} options={MEDIA_TRACK_LANGUAGES} onChange={setSubtitleLanguages} hint="Choose languages present in the release." />
-      <MultiSelectField label="Dubbing audio languages" values={dubbingLanguages} options={MEDIA_TRACK_LANGUAGES} onChange={setDubbingLanguages} hint="Choose languages present in the release." />
+      <MediaTrackUploadFields subtitleTracks={subtitleTracks} onSubtitleTracksChange={setSubtitleTracks} dubbedAudioTracks={dubbedAudioTracks} onDubbedAudioTracksChange={setDubbedAudioTracks} disabled={busy} onError={setNotice} />
       {busy && <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: progress }} style={styles.uploadProgress}><View style={[styles.uploadProgressFill, { width: `${progress}%` }]} /></View>}
-      {busy && <Text style={styles.screenSubTitle}>Uploading episode: {progress}%</Text>}
+      {busy && <Text style={styles.screenSubTitle}>Uploading episode and tracks: {progress}%</Text>}
       {!!notice && <Text style={[styles.screenSubTitle, { marginTop: 12 }]}>{notice}</Text>}
       <TouchableOpacity style={styles.cyanPrimaryBtn} disabled={busy} onPress={submit}>
         <Text style={styles.cyanPrimaryBtnText}>{busy ? 'Uploading episode…' : 'Submit episode for review'}</Text>
@@ -2353,7 +2541,7 @@ function EditCreatorContentScreen({ submission, onBack, onSaved }: {
   const [description, setDescription] = useState(submission.description);
   const [genre, setGenre] = useState(submission.genre.split(',').map((value) => value.trim()).filter(Boolean));
   const [category, setCategory] = useState(submission.category);
-  const [rating, setRating] = useState(submission.rating);
+  const [rating, setRating] = useState<ContentRating>(normalizeContentRating(submission.rating));
   const [isExclusiveVip, setIsExclusiveVip] = useState(submission.isExclusiveVip);
   const [poster, setPoster] = useState<CreatorPosterFile | null>(null);
   const [posterHorizontal, setPosterHorizontal] = useState<CreatorPosterFile | null>(null);
@@ -2422,7 +2610,7 @@ function EditCreatorContentScreen({ submission, onBack, onSaved }: {
       </View>
       <MultiSelectField label="Genre" values={genre} options={[...CONTENT_GENRES]} onChange={setGenre} />
       <SelectField label="Category" value={category} options={[...CONTENT_CATEGORIES]} onChange={setCategory} />
-      <SelectField label="Rating" value={rating} options={['U', 'P12', 'P13', '16', '18']} onChange={setRating} />
+      <SelectField label="Age rating" value={rating} options={[...CONTENT_RATINGS]} optionLabels={CONTENT_RATING_LABELS} onChange={value => setRating(normalizeContentRating(value))} />
       <TouchableOpacity style={styles.secondaryFlowBtn} disabled={busy} onPress={() => choosePoster(setPoster)}>
         <Text style={styles.secondaryFlowText}>{poster ? `New vertical poster · ${poster.name} • ${(poster.size / 1048576).toFixed(1)} MB` : 'Change vertical poster (optional)'}</Text>
       </TouchableOpacity>
@@ -2447,7 +2635,7 @@ const MALAYSIA_AD_STATES = [
   ['11', 'Terengganu'], ['12', 'Sabah'], ['13', 'Sarawak'], ['14', 'Kuala Lumpur'], ['15', 'Labuan'], ['16', 'Putrajaya'],
 ] as const;
 const OTHER_AD_LOCATIONS = [['SG', 'Singapore'], ['ID', 'Indonesia'], ['TH', 'Thailand'], ['PH', 'Philippines'], ['US', 'United States'], ['GB', 'United Kingdom'], ['AU', 'Australia']] as const;
-const AD_AGE_RANGES = ['18-24', '25-34', '35-44', '45+'] as const;
+const AD_AGE_RANGES = ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'] as const;
 
 function CampaignScreen({ onBack }: { onBack: () => void }) {
   const [campaignName, setCampaignName] = useState('');
@@ -2662,6 +2850,9 @@ const styles = StyleSheet.create({
   selectValue: { color: COLORS.textLight, fontSize: 12 },
   multiSelectPlaceholder: { color: COLORS.textDim, fontSize: 12 },
   multiSelectHint: { color: COLORS.textDim, fontSize: 11, marginTop: 5 },
+  mediaTrackFileRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 8, padding: 10, borderWidth: 1, borderColor: COLORS.cardBorder, borderRadius: 7, backgroundColor: COLORS.cardBg },
+  mediaTrackFileName: { flex: 1, color: COLORS.textMuted, fontSize: 11 },
+  mediaTrackRemove: { color: '#f5a6a8', fontSize: 11, fontWeight: '700' },
   selectChevron: { color: COLORS.cyan, fontSize: 18, fontWeight: '800' },
   selectModalBackdrop: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.72)' },
   selectModal: { maxHeight: '80%', backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.cardBorder, borderRadius: 10, padding: 16 },
@@ -2674,7 +2865,7 @@ const styles = StyleSheet.create({
   termsCheckRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 11, marginTop: 8, paddingVertical: 5 },
   termsCheckbox: { width: 24, height: 24, borderWidth: 2, borderColor: COLORS.textDim, borderRadius: 5, alignItems: 'center', justifyContent: 'center' },
   termsCheckboxChecked: { backgroundColor: COLORS.cyan, borderColor: COLORS.cyan },
-  termsCheckboxTick: { color: '#ffffff', fontSize: 16, fontWeight: '900', lineHeight: 18 },
+  termsCheckboxTick: { color: '#061522', fontSize: 16, fontWeight: '900', lineHeight: 18 },
   termsCheckText: { flex: 1, color: COLORS.textLight, fontSize: 12, lineHeight: 17 },
   termsAcceptDisabled: { opacity: 0.45 },
   selectModalTitle: { color: COLORS.textLight, fontSize: 16, fontWeight: '800', marginBottom: 8 },
@@ -2718,7 +2909,7 @@ const styles = StyleSheet.create({
   homeLaneChip: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 19, backgroundColor: COLORS.cardBg, borderWidth: 1, borderColor: COLORS.cardBorder },
   homeLaneChipActive: { backgroundColor: COLORS.cyan, borderColor: COLORS.cyan },
   homeLaneText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
-  homeLaneTextActive: { color: '#ffffff', fontWeight: '900' },
+  homeLaneTextActive: { color: '#061522', fontWeight: '900' },
   rankBadge: { position: 'absolute', left: 7, top: 7, minWidth: 34, height: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, borderRadius: 9, backgroundColor: COLORS.gold },
   rankBadgeText: { color: '#17130b', fontSize: 15, fontWeight: '900' },
   rankViews: { color: COLORS.cyan, fontSize: 10, fontWeight: '800', marginTop: 3 },
@@ -2733,15 +2924,18 @@ const styles = StyleSheet.create({
   },
   chipActive: { backgroundColor: COLORS.cyan, borderColor: COLORS.cyan },
   chipText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
-  chipTextActive: { color: '#ffffff', fontWeight: '800' },
+  chipTextActive: { color: '#061522', fontWeight: '800' },
 
-  heroCard: { flexDirection: 'row', marginHorizontal: 16, marginTop: 8, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.cardBorder, backgroundColor: COLORS.cardBg },
-  heroArtwork: { width: '42%', height: 260, position: 'relative', backgroundColor: COLORS.cardBorder },
+  heroCard: { flexDirection: 'column', marginHorizontal: 16, marginTop: 8, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.cardBorder, backgroundColor: COLORS.cardBg },
+  heroArtwork: { width: '100%', height: 205, position: 'relative', backgroundColor: COLORS.cardBorder },
   heroPosterImage: {
     width: '100%',
-    height: 260,
+    height: 205,
     backgroundColor: COLORS.cardBg,
   },
+  detailHeroCard: { overflow: 'hidden', borderRadius: 18, borderWidth: 1, borderColor: COLORS.cardBorder, backgroundColor: COLORS.cardBg, marginTop: 8 },
+  detailHeroImage: { width: '100%', height: 205, backgroundColor: COLORS.cardBg },
+  detailHeroCopy: { paddingHorizontal: 16, paddingVertical: 16, backgroundColor: COLORS.cardBg },
   heroBadge: { position: 'absolute', top: 10, left: 9, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 5, backgroundColor: 'rgba(20,35,29,0.88)' },
   heroBadgeText: { color: '#ffffff', fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
   heroGradient: {
@@ -2790,7 +2984,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 8,
   },
-  cyanActionBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 11 },
+  cyanActionBtnText: { color: '#061522', fontWeight: '800', fontSize: 11 },
   heroDetailsBtn: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 2 },
   heroDetailsText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
   listActionBtn: {
@@ -2808,12 +3002,28 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingRight: 16,
-    marginTop: 16,
+    marginTop: 4,
   },
-  sectionHeaderTitle: { color: COLORS.textLight, fontSize: 18, fontWeight: '700', marginLeft: 18, marginTop: 16 },
+  sectionHeaderTitle: { color: COLORS.textLight, fontSize: 18, fontWeight: '700', marginLeft: 18, marginTop: 4 },
   seeAllText: { color: COLORS.cyan, fontSize: 13, fontWeight: '600' },
 
-  railList: { paddingHorizontal: 18, paddingVertical: 10, gap: 10 },
+  railList: { paddingHorizontal: 18, paddingVertical: 6, gap: 10 },
+  homeCollectionEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginHorizontal: 18,
+    marginVertical: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.cardBorder,
+    backgroundColor: COLORS.cardBg,
+  },
+  homeCollectionEmptyText: { flex: 1, color: COLORS.textMuted, fontSize: 13, lineHeight: 18 },
+  homeCollectionBrowse: { color: COLORS.cyan, fontSize: 13, fontWeight: '700' },
   continueCard: {
     width: 148,
     backgroundColor: COLORS.cardBg,
@@ -2824,7 +3034,7 @@ const styles = StyleSheet.create({
   },
   continuePosterPlaceholder: {
     height: 84,
-    backgroundColor: '#edf2ef',
+    backgroundColor: COLORS.cardBg,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 6,
@@ -2835,7 +3045,7 @@ const styles = StyleSheet.create({
   cardFooterRow: { flexDirection: 'row', justifyContent: 'space-between', padding: 8 },
   metaSmallText: { color: COLORS.textDim, fontSize: 10, fontWeight: '700' },
 
-  popularCard: { width: 120, minHeight: 232, borderRadius: 12, overflow: 'hidden' },
+  popularCard: { width: 120, borderRadius: 12, overflow: 'hidden' },
   popularPosterFrame: { width: 120, height: 180, borderRadius: 12, overflow: 'hidden', position: 'relative', backgroundColor: COLORS.cardBg },
   popularPosterPlaceholder: {
     width: '100%',
@@ -2856,7 +3066,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 14,
   },
-  cyanPrimaryBtnText: { color: '#ffffff', fontSize: 14, fontWeight: '800' },
+  cyanPrimaryBtnText: { color: '#061522', fontSize: 14, fontWeight: '800' },
   episodeCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2876,10 +3086,11 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 6,
   },
-  cyanSmallBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 12 },
+  cyanSmallBtnText: { color: '#061522', fontWeight: '800', fontSize: 12 },
 
   // Video Player Styles
   playerContainer: { flex: 1, backgroundColor: COLORS.bg },
+  seriesFeedContainer: { backgroundColor: '#000' },
   playerFullscreen: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1000 },
   playerTopBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16 },
   playerScreenTitle: { color: '#fff', fontSize: 17, fontWeight: '700', marginLeft: 14, flex: 1 },
@@ -2908,6 +3119,19 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   videoStageFullscreen: { height: undefined, flex: 1, width: '100%', alignSelf: 'stretch' },
+  seriesFeedVideoStage: { flex: 1, width: '100%', backgroundColor: '#000', position: 'relative', overflow: 'hidden' },
+  seriesFeedOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 18 },
+  seriesFeedTopBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  seriesFeedBackButton: { minHeight: 42, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 22, backgroundColor: 'rgba(8,16,29,0.72)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
+  seriesFeedBackText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  seriesFeedCounter: { color: '#fff', fontSize: 12, fontWeight: '800', letterSpacing: 0.5, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 18, overflow: 'hidden', backgroundColor: 'rgba(8,16,29,0.72)' },
+  seriesFeedBottomPanel: { padding: 16, borderRadius: 16, backgroundColor: 'rgba(8,16,29,0.74)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' },
+  seriesFeedTitle: { color: '#fff', fontSize: 23, lineHeight: 29, fontWeight: '900' },
+  seriesFeedEpisode: { color: 'rgba(255,255,255,0.82)', fontSize: 14, fontWeight: '600', marginTop: 4 },
+  seriesFeedActionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 14 },
+  seriesFeedPauseButton: { minWidth: 76, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: COLORS.cyan },
+  seriesFeedPauseText: { color: '#061522', fontSize: 13, fontWeight: '900' },
+  seriesFeedSwipeHint: { flex: 1, color: '#fff', fontSize: 12, lineHeight: 17, fontWeight: '700', textAlign: 'right' },
   watermarkContainer: { position: 'absolute', top: 12, right: 12, zIndex: 99, backgroundColor: 'rgba(17,22,29,0.82)', borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 },
   watermarkText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
   emptyCatalog: { color: COLORS.textDim, fontSize: 13, textAlign: 'center', padding: 24 },
@@ -3027,10 +3251,10 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   searchThumbPlaceholder: {
-    width: 60,
-    height: 60,
+    width: 64,
+    height: 96,
     backgroundColor: COLORS.cardBg,
-    borderRadius: 6,
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -3050,7 +3274,7 @@ const styles = StyleSheet.create({
   creatorEmpty: { color: COLORS.textDim, fontSize: 12, textAlign: 'center', paddingVertical: 28 },
   creatorContentCard: { backgroundColor: COLORS.cardBg, borderWidth: 1, borderColor: COLORS.cardBorder, borderRadius: 8, padding: 12, marginBottom: 10 },
   creatorContentHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  creatorPoster: { width: 58, height: 78, borderRadius: 5, backgroundColor: '#edf2ef' },
+  creatorPoster: { width: 64, height: 96, borderRadius: 8, backgroundColor: COLORS.cardBg },
   creatorContentInfo: { flex: 1, minWidth: 0 },
   creatorMeta: { color: COLORS.cyan, fontSize: 9, marginTop: 4 },
   creatorStatusApproved: { color: COLORS.green, fontSize: 9, fontWeight: '800', marginTop: 5 },
@@ -3077,7 +3301,7 @@ const styles = StyleSheet.create({
   screenMainTitle: { color: COLORS.textLight, fontSize: 20, fontWeight: '900' },
   screenSubTitle: { color: COLORS.textDim, fontSize: 12, marginTop: 2 },
   uploadBtn: { backgroundColor: COLORS.cyan, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
-  uploadBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 12 },
+  uploadBtnText: { color: '#061522', fontWeight: '800', fontSize: 12 },
   metricCard: {
     backgroundColor: COLORS.cardBg,
     padding: 16,
