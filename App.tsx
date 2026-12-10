@@ -775,7 +775,7 @@ function HomeTabView({ dramas, continueWatching, loading, error, onRetry, onSele
   };
   const renderRankedRail = () => rankedDramas.length > 0 && <>
     <View style={styles.sectionTitleRow}>
-      <Text style={styles.sectionHeaderTitle}>Top Videos</Text>
+      <Text style={styles.sectionHeaderTitle}>🔥 Top Picks</Text>
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.railList}>
       {rankedDramas.map((drama, index) => (
@@ -785,7 +785,6 @@ function HomeTabView({ dramas, continueWatching, loading, error, onRetry, onSele
             <View style={styles.rankBadge}><Text style={styles.rankBadgeText}>#{index + 1}</Text></View>
           </View>
           <Text numberOfLines={2} style={styles.popularCardTitle}>{drama.title}</Text>
-          <Text style={styles.rankViews}>{drama.trendingViews.toLocaleString()} sessions</Text>
         </TouchableOpacity>
       ))}
     </ScrollView>
@@ -2908,7 +2907,6 @@ const styles = StyleSheet.create({
   homeLaneTextActive: { color: '#061522', fontWeight: '900' },
   rankBadge: { position: 'absolute', left: 7, top: 7, minWidth: 34, height: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, borderRadius: 9, backgroundColor: COLORS.gold },
   rankBadgeText: { color: '#17130b', fontSize: 15, fontWeight: '900' },
-  rankViews: { color: COLORS.cyan, fontSize: 10, fontWeight: '800', marginTop: 3 },
 
   chip: {
     paddingHorizontal: 16,
