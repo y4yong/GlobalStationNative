@@ -94,5 +94,8 @@ await applySql(await readFile(path.resolve(mediaTracksAndDemographicsPath), 'utf
 const contentTaxonomyAndAgeRatingsPath = fileURLToPath(new URL('../sql/022_content_taxonomy_and_age_ratings.sql', import.meta.url));
 await applySql(await readFile(path.resolve(contentTaxonomyAndAgeRatingsPath), 'utf8'));
 
+const episodeMediaTracksPath = fileURLToPath(new URL('../sql/023_episode_media_track_columns.sql', import.meta.url));
+await applySql(await readFile(path.resolve(episodeMediaTracksPath), 'utf8'));
+
 await pool.end();
 console.log('Database schema and integration migrations completed without development seed data.');

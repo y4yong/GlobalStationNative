@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "db:migrate": "tsx src/migrate.ts",
+    "db:migrate:episode-media-tracks": "tsx src/migrateEpisodeMediaTracks.ts",
     "db:migrate:integrations": "tsx src/migrateIntegrations.ts",
     "db:seed": "tsx src/seed.ts",
     "test": "node --test --import tsx"
