@@ -682,6 +682,7 @@ td small,
 .content-form select:focus {
   border-color: var(--accent);
 }
+.content-form label .field-hint { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
 .primary-button {
   margin-top: 22px;
   padding: 12px 16px;
@@ -1236,6 +1237,17 @@ td strong { font-size: 11px; }
 .detail-grid dd { margin: 0; color: var(--ink); font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
 .detail-code { font: 10px 'DM Mono', monospace !important; }
 .detail-description { margin: 0; color: #4e6158; font-size: 12px; line-height: 1.65; white-space: pre-wrap; }
+.episode-media-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.episode-media-header h3 { margin: 0; }
+.episode-media-header p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+.episode-upload-form { margin: 0 0 14px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fbfdfc; }
+.episode-upload-form .form-grid { gap: 0 14px; }
+.episode-upload-form .form-grid label { margin-top: 8px; }
+.episode-upload-form .form-grid input[type="file"] { padding: 9px; }
+.episode-upload-form .form-grid small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.episode-upload-form .check-field input { margin-top: 0; }
+.episode-upload-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.episode-upload-actions .primary-button { margin: 0; }
 .episode-review { padding: 12px 0; border-top: 1px solid #e8eeea; }
 .episode-review:first-of-type { padding-top: 0; border-top: 0; }
 .episode-review-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 9px; }

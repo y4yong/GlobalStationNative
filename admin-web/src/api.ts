@@ -78,6 +78,7 @@ export const api = {
   contentArchive: (id: string, archived: boolean) => request<any>(`/admin/content/${id}/archive`, { method: 'PATCH', body: JSON.stringify({ archived }) }),
   deleteContent: (id: string) => request<any>(`/admin/content/${id}`, { method: 'DELETE' }),
   createContent: (payload: unknown) => request<any>('/admin/content', { method: 'POST', body: JSON.stringify(payload) }),
+  createSeriesEpisode: (id: string, payload: unknown) => request<{ id: string; episodeNumber: number }>(`/admin/content/${encodeURIComponent(id)}/episodes`, { method: 'POST', body: JSON.stringify(payload) }),
   campaignStatus: (id: string, status: string) => request<any>(`/admin/campaigns/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   payoutStatus: (id: string, status: string) => request<any>(`/admin/payouts/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   supportStatus: (id: string, status: string) => request<any>(`/admin/support/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),

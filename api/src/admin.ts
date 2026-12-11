@@ -350,6 +350,57 @@ export async function createContent(input: unknown, userId?: string) {
   }
 }
 
+export async function createAdminSeriesEpisode(contentId: string, input: unknown, userId?: string) {
+  const isAllowedMediaReference = (value: string) => value.startsWith('s3://') || value.startsWith('https://') || (config.MEDIA_STORAGE_DRIVER === 'local' && value.startsWith('http://'));
+  const trackSchema = z.object({
+    language: z.enum(mediaTrackLanguages),
+    format: z.enum(['vtt', 'srt', 'm4a', 'mp3', 'aac', 'wav']),
+    mediaReference: z.string().refine(isAllowedMediaReference),
+  });
+  const data = z.object({
+    title: z.string().trim().min(1).max(255),
+    durationSeconds: z.number().int().positive(),
+    hlsManifestUrl: z.string().refine(isAllowedMediaReference),
+    isFreePreview: z.boolean().default(false),
+    subtitleTracks: z.array(trackSchema).max(mediaTrackLanguages.length).default([]),
+    dubbedAudioTracks: z.array(trackSchema).max(mediaTrackLanguages.length).default([]),
+  }).parse(input);
+  const subtitleLanguages = [...new Set(data.subtitleTracks.map(track => track.language))];
+  const dubbingLanguages = [...new Set(data.dubbedAudioTracks.map(track => track.language))];
+  const client = await pool.connect();
+  let episodeId = '';
+  let episodeNumber = 0;
+  try {
+    await client.query('BEGIN');
+    const content = await client.query<{ content_type: string; is_archived: boolean }>(
+      'SELECT content_type, is_archived FROM content WHERE id = $1 FOR UPDATE',
+      [contentId],
+    );
+    if (!content.rowCount) throw Object.assign(new Error('Content not found.'), { statusCode: 404 });
+    if (content.rows[0].is_archived) throw Object.assign(new Error('Restore the series before adding episodes.'), { statusCode: 409 });
+    if (content.rows[0].content_type !== 'SERIES') throw Object.assign(new Error('Additional episodes can only be added to a series.'), { statusCode: 400 });
+
+    const numberResult = await client.query<{ episodeNumber: number }>(
+      'SELECT COALESCE(MAX(episode_number), 0)::int + 1 AS "episodeNumber" FROM episodes WHERE content_id = $1',
+      [contentId],
+    );
+    episodeNumber = numberResult.rows[0].episodeNumber;
+    const inserted = await client.query<{ id: string }>(
+      'INSERT INTO episodes (content_id, episode_number, title, duration_seconds, hls_manifest_url, is_free_preview, subtitle_languages, dubbing_languages, subtitle_tracks, dubbed_audio_tracks) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
+      [contentId, episodeNumber, data.title, data.durationSeconds, data.hlsManifestUrl, data.isFreePreview, subtitleLanguages, dubbingLanguages, JSON.stringify(data.subtitleTracks), JSON.stringify(data.dubbedAudioTracks)],
+    );
+    episodeId = inserted.rows[0].id;
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+  await audit(userId, 'EPISODE_CREATED', 'CONTENT', contentId, { episodeId, episodeNumber });
+  return { id: episodeId, episodeNumber };
+}
+
 export async function updateContentStatus(id: string, status: string, userId?: string) { const parsed = z.enum(contentStatuses).parse(status); const result = await pool.query('UPDATE content SET status = $1, updated_at = now() WHERE id = $2', [parsed, id]); if (!result.rowCount) throw Object.assign(new Error('Content not found'), { statusCode: 404 }); await audit(userId, `CONTENT_${parsed}`, 'CONTENT', id, { status: parsed }); return { id, status: parsed }; }
 export async function adminUsers(filters: { search?: string; role?: string; plan?: string; status?: string } = {}) {
   const values: unknown[] = [];

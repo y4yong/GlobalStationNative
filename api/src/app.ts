@@ -46,6 +46,7 @@ import {
   adminCampaigns,
   adminContent,
   adminContentDetail,
+  createAdminSeriesEpisode,
   createContent,
   adminAnalytics,
   adminOverview,
@@ -1415,6 +1416,52 @@ app.delete('/api/v1/admin/content/:id', async (request, response, next) => {
 
 app.get('/api/v1/admin/content/:id', async (request, response, next) => {
   try { response.json(await adminContentDetail(request.params.id)); } catch (error) { next(error); }
+});
+
+app.post('/api/v1/admin/content/:id/episodes', async (request, response, next) => {
+  try {
+    const id = z.string().uuid().safeParse(request.params.id);
+    const trackInputSchema = z.array(z.object({
+      language: z.enum(mediaTrackLanguages),
+      mediaKey: z.string().min(1),
+    })).max(mediaTrackLanguages.length).default([]);
+    const input = z.object({
+      title: z.string().trim().min(1).max(255),
+      durationSeconds: z.number().int().positive(),
+      isFreePreview: z.boolean().default(false),
+      mediaKey: z.string().min(1),
+      subtitleTracks: trackInputSchema,
+      dubbedAudioTracks: trackInputSchema,
+    }).safeParse(request.body);
+    if (!id.success || !input.success) {
+      response.status(400).json({ error: 'INVALID_REQUEST', message: 'Provide an episode title, duration, and uploaded MP4.' });
+      return;
+    }
+
+    const userId = getAdminUserId(request)!;
+    const [mediaReference, subtitleTracks, dubbedAudioTracks] = await Promise.all([
+      verifyAdminUpload(userId, 'media', input.data.mediaKey),
+      Promise.all(input.data.subtitleTracks.map(async track => ({
+        language: track.language,
+        ...await verifyAdminTrackUpload(userId, 'subtitle', track.mediaKey),
+      }))),
+      Promise.all(input.data.dubbedAudioTracks.map(async track => ({
+        language: track.language,
+        ...await verifyAdminTrackUpload(userId, 'dubbedAudio', track.mediaKey),
+      }))),
+    ]);
+    const result = await createAdminSeriesEpisode(id.data, {
+      title: input.data.title,
+      durationSeconds: input.data.durationSeconds,
+      isFreePreview: input.data.isFreePreview,
+      hlsManifestUrl: mediaReference,
+      subtitleTracks,
+      dubbedAudioTracks,
+    }, userId);
+    response.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post('/api/v1/admin/media/uploads', async (request, response, next) => {

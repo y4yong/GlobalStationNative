@@ -59,6 +59,71 @@ function newAdminTrackDraft(): AdminTrackDraft {
   return { id: `${Date.now()}-${Math.random()}`, language: '', file: null };
 }
 
+type AdminTrackDraftSetter = (value: AdminTrackDraft[] | ((current: AdminTrackDraft[]) => AdminTrackDraft[])) => void;
+
+function AdminTrackUploadGroup({
+  kind,
+  tracks,
+  setTracks,
+  setError,
+}: {
+  kind: AdminTrackKind;
+  tracks: AdminTrackDraft[];
+  setTracks: AdminTrackDraftSetter;
+  setError: (message: string) => void;
+}) {
+  const updateTrack = (id: string, patch: Partial<AdminTrackDraft>) => {
+    setTracks(current => current.map(track => track.id === id ? { ...track, ...patch } : track));
+  };
+  const label = kind === 'subtitle' ? 'subtitle' : 'dubbed audio';
+  return (
+    <fieldset className="track-upload-group wide-field">
+      <legend>{kind === 'subtitle' ? 'Subtitles (optional)' : 'Dubbed audio (optional)'}</legend>
+      {tracks.map(track => (
+        <div className="track-upload-row" key={track.id}>
+          <label>
+            Language
+            <select value={track.language} required onChange={event => updateTrack(track.id, { language: event.target.value })}>
+              <option value="">Choose language</option>
+              {mediaTrackLanguages.map(language => (
+                <option key={language} value={language} disabled={tracks.some(other => other.id !== track.id && other.language === language)}>{language}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {kind === 'subtitle' ? 'Subtitle file' : 'Dubbed audio file'}
+            <input
+              type="file"
+              accept={kind === 'subtitle' ? '.vtt,.srt,text/vtt,application/x-subrip' : '.m4a,.mp3,.aac,.wav,audio/*'}
+              required
+              onChange={event => {
+                const file = event.target.files?.[0];
+                try {
+                  if (file) adminTrackContentType(file, kind);
+                  updateTrack(track.id, { file: file ?? null });
+                  setError('');
+                } catch (error) {
+                  updateTrack(track.id, { file: null });
+                  setError(error instanceof Error ? error.message : 'Invalid media track.');
+                  event.target.value = '';
+                }
+              }}
+            />
+            <small>
+              {kind === 'subtitle' ? 'WebVTT (.vtt) or SubRip (.srt), up to 2 MB.' : 'M4A, MP3, AAC, or WAV, up to 250 MB.'}
+              {track.file ? ` Selected: ${track.file.name}` : ''}
+            </small>
+          </label>
+          <button type="button" className="text-button track-remove" onClick={() => setTracks(current => current.filter(item => item.id !== track.id))}>Remove</button>
+        </div>
+      ))}
+      <button type="button" className="secondary-button track-add" disabled={tracks.length >= mediaTrackLanguages.length} onClick={() => setTracks(current => [...current, newAdminTrackDraft()])}>
+        + Add {label} file
+      </button>
+    </fieldset>
+  );
+}
+
 function formatMediaDuration(seconds: number) {
   if (!Number.isSafeInteger(seconds) || seconds <= 0) return 'Duration unavailable';
   const minutes = Math.floor(seconds / 60);
@@ -676,64 +741,6 @@ function ContentReview({
   const visibleRows = rows.filter(row => `${row.title} ${row.creatorName ?? ''} ${row.creatorEmail ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
   const update = (key: string, value: string | boolean | string[]) =>
     setForm(current => ({ ...current, [key]: value }));
-  const updateTrack = (kind: AdminTrackKind, id: string, patch: Partial<AdminTrackDraft>) => {
-    const setTracks = kind === 'subtitle' ? setSubtitleTracks : setDubbedAudioTracks;
-    setTracks(current => current.map(track => track.id === id ? { ...track, ...patch } : track));
-  };
-  const addTrack = (kind: AdminTrackKind) => {
-    const setTracks = kind === 'subtitle' ? setSubtitleTracks : setDubbedAudioTracks;
-    setTracks(current => [...current, newAdminTrackDraft()]);
-  };
-  const removeTrack = (kind: AdminTrackKind, id: string) => {
-    const setTracks = kind === 'subtitle' ? setSubtitleTracks : setDubbedAudioTracks;
-    setTracks(current => current.filter(track => track.id !== id));
-  };
-  const renderTrackUpload = (kind: AdminTrackKind, tracks: AdminTrackDraft[]) => (
-    <fieldset className="track-upload-group wide-field">
-      <legend>{kind === 'subtitle' ? 'Subtitles (optional)' : 'Dubbed audio (optional)'}</legend>
-      {tracks.map(track => (
-        <div className="track-upload-row" key={track.id}>
-          <label>
-            Language
-            <select value={track.language} required onChange={event => updateTrack(kind, track.id, { language: event.target.value })}>
-              <option value="">Choose language</option>
-              {mediaTrackLanguages.map(language => (
-                <option key={language} value={language} disabled={tracks.some(other => other.id !== track.id && other.language === language)}>{language}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {kind === 'subtitle' ? 'Subtitle file' : 'Dubbed audio file'}
-            <input
-              type="file"
-              accept={kind === 'subtitle' ? '.vtt,.srt,text/vtt,application/x-subrip' : '.m4a,.mp3,.aac,.wav,audio/*'}
-              required
-              onChange={event => {
-                const file = event.target.files?.[0];
-                try {
-                  if (file) adminTrackContentType(file, kind);
-                  updateTrack(kind, track.id, { file: file ?? null });
-                  setFormError('');
-                } catch (error) {
-                  updateTrack(kind, track.id, { file: null });
-                  setFormError(error instanceof Error ? error.message : 'Invalid media track.');
-                  event.target.value = '';
-                }
-              }}
-            />
-            <small>
-              {kind === 'subtitle' ? 'WebVTT (.vtt) or SubRip (.srt), up to 2 MB.' : 'M4A, MP3, AAC, or WAV, up to 250 MB.'}
-              {track.file ? ` Selected: ${track.file.name}` : ''}
-            </small>
-          </label>
-          <button type="button" className="text-button track-remove" onClick={() => removeTrack(kind, track.id)}>Remove</button>
-        </div>
-      ))}
-      <button type="button" className="secondary-button track-add" disabled={tracks.length >= mediaTrackLanguages.length} onClick={() => addTrack(kind)}>
-        + Add {kind === 'subtitle' ? 'subtitle' : 'dubbed audio'} file
-      </button>
-    </fieldset>
-  );
   const validateFile = (
     file: File | undefined,
     purpose: 'poster' | 'media',
@@ -791,7 +798,7 @@ function ContentReview({
         uploadTracks('subtitle', subtitleTracks),
         uploadTracks('dubbedAudio', dubbedAudioTracks),
       ]);
-      await api.createContent({
+      const createdContent = await api.createContent({
         ...form,
         durationSeconds: Number(form.durationSeconds),
         latitude: form.latitude ? Number(form.latitude) : undefined,
@@ -808,6 +815,7 @@ function ContentReview({
       );
       setRows(await api.content(filter));
       setShowForm(false);
+      if (form.contentType === 'SERIES') setSelectedId(createdContent.id);
       setPosterFile(null);
       setPosterHorizontalFile(null);
       setMediaFile(null);
@@ -1017,6 +1025,7 @@ function ContentReview({
                 <option value="MOVIE">Movie</option>
                 <option value="SERIES">Series</option>
               </select>
+              {form.contentType === 'SERIES' && <small className="field-hint">After saving the first episode, open the series details to add more episodes.</small>}
             </label>
             <label>
               Episode title
@@ -1026,8 +1035,8 @@ function ContentReview({
                 required
               />
             </label>
-            {renderTrackUpload('subtitle', subtitleTracks)}
-            {renderTrackUpload('dubbedAudio', dubbedAudioTracks)}
+            <AdminTrackUploadGroup kind="subtitle" tracks={subtitleTracks} setTracks={setSubtitleTracks} setError={setFormError} />
+            <AdminTrackUploadGroup kind="dubbedAudio" tracks={dubbedAudioTracks} setTracks={setDubbedAudioTracks} setError={setFormError} />
             <label className="wide-field">
               Description
               <textarea
@@ -1169,6 +1178,112 @@ function ContentReview({
   );
 }
 
+function AdminEpisodeUploadForm({
+  contentId,
+  onCancel,
+  onAdded,
+}: {
+  contentId: string;
+  onCancel: () => void;
+  onAdded: (episodeNumber: number) => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [durationSeconds, setDurationSeconds] = useState('2400');
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [isFreePreview, setIsFreePreview] = useState(false);
+  const [subtitleTracks, setSubtitleTracks] = useState<AdminTrackDraft[]>([]);
+  const [dubbedAudioTracks, setDubbedAudioTracks] = useState<AdminTrackDraft[]>([]);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    if (!mediaFile) {
+      setError('Choose an MP4 episode video.');
+      return;
+    }
+    if (mediaFile.type !== 'video/mp4' || mediaFile.size < 1 || mediaFile.size > 5 * 1024 * 1024 * 1024) {
+      setError('Episode video must be an MP4 no larger than 5 GB.');
+      return;
+    }
+    const validateTracks = (tracks: AdminTrackDraft[]) => {
+      if (tracks.some(track => !track.language || !track.file)) {
+        throw new Error('Choose a language and file for every subtitle or dubbing track you add.');
+      }
+      if (new Set(tracks.map(track => track.language)).size !== tracks.length) {
+        throw new Error('Each subtitle or dubbing track must use a different language.');
+      }
+    };
+    try {
+      validateTracks(subtitleTracks);
+      validateTracks(dubbedAudioTracks);
+    } catch (validationError) {
+      setError(validationError instanceof Error ? validationError.message : 'Review the subtitle and dubbing files.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const uploadTracks = (kind: AdminTrackKind, tracks: AdminTrackDraft[]) => Promise.all(tracks.map(async track => {
+        const file = track.file!;
+        return {
+          language: track.language,
+          mediaKey: await api.uploadMediaFile(kind, file, adminTrackContentType(file, kind)),
+        };
+      }));
+      const [mediaKey, uploadedSubtitleTracks, uploadedDubbedAudioTracks] = await Promise.all([
+        api.uploadMediaFile('media', mediaFile),
+        uploadTracks('subtitle', subtitleTracks),
+        uploadTracks('dubbedAudio', dubbedAudioTracks),
+      ]);
+      const result = await api.createSeriesEpisode(contentId, {
+        title: title.trim(),
+        durationSeconds: Number(durationSeconds),
+        isFreePreview,
+        mediaKey,
+        subtitleTracks: uploadedSubtitleTracks,
+        dubbedAudioTracks: uploadedDubbedAudioTracks,
+      });
+      onAdded(result.episodeNumber);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to add this episode.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="episode-upload-form content-form" onSubmit={submit}>
+      <div className="form-grid">
+        <label>
+          Episode title
+          <input value={title} onChange={event => setTitle(event.target.value)} maxLength={255} required />
+        </label>
+        <label>
+          Duration (seconds)
+          <input type="number" min="1" step="1" value={durationSeconds} onChange={event => setDurationSeconds(event.target.value)} required />
+        </label>
+        <label className="wide-field">
+          Episode video (MP4)
+          <input type="file" accept="video/mp4,.mp4" required onChange={event => setMediaFile(event.target.files?.[0] ?? null)} />
+          <small>{mediaFile ? `Selected: ${mediaFile.name}` : 'MP4 video, up to 5 GB.'}</small>
+        </label>
+        <label className="check-field wide-field">
+          <input type="checkbox" checked={isFreePreview} onChange={event => setIsFreePreview(event.target.checked)} />
+          Free preview episode
+        </label>
+        <AdminTrackUploadGroup kind="subtitle" tracks={subtitleTracks} setTracks={setSubtitleTracks} setError={setError} />
+        <AdminTrackUploadGroup kind="dubbedAudio" tracks={dubbedAudioTracks} setTracks={setDubbedAudioTracks} setError={setError} />
+      </div>
+      {error && <div className="form-error">{error}</div>}
+      <div className="episode-upload-actions">
+        <button type="button" className="secondary-button" disabled={saving} onClick={onCancel}>Cancel</button>
+        <button className="primary-button compact" disabled={saving}>{saving ? 'Uploading episode…' : 'Add episode'}</button>
+      </div>
+    </form>
+  );
+}
+
 function ContentInspector({
   id,
   refresh,
@@ -1184,6 +1299,7 @@ function ContentInspector({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [episodeFormOpen, setEpisodeFormOpen] = useState(false);
   const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
 
   useEffect(() => {
@@ -1267,7 +1383,23 @@ function ContentInspector({
               <p className="detail-description">{detail.description || 'No description provided.'}</p>
             </section>
             <section className="detail-section">
-              <h3>Episode media</h3>
+              <div className="episode-media-header">
+                <div>
+                  <h3>Episode media</h3>
+                  {detail.contentType === 'SERIES' && <p>{detail.episodes.length} episodes in this series</p>}
+                </div>
+                {detail.contentType === 'SERIES' && !detail.isArchived && <button className="secondary-button" onClick={() => setEpisodeFormOpen(value => !value)}>
+                  {episodeFormOpen ? 'Close form' : '+ Add episode'}
+                </button>}
+              </div>
+              {episodeFormOpen && <AdminEpisodeUploadForm
+                contentId={detail.id}
+                onCancel={() => setEpisodeFormOpen(false)}
+                onAdded={episodeNumber => {
+                  setEpisodeFormOpen(false);
+                  action(async () => undefined, `Episode ${episodeNumber} added to ${detail.title}.`);
+                }}
+              />}
               {detail.episodes.map((episode: any) => <article className="episode-review" key={episode.id}>
                 <div className="episode-review-heading"><strong>Episode {episode.episodeNumber}: {episode.title}</strong><span>{formatMediaDuration(episode.durationSeconds)} · {episode.isFreePreview ? 'Free preview' : 'VIP'}</span></div>
                 {(episode.subtitleTracks?.length > 0 || episode.dubbedAudioTracks?.length > 0) && <div className="episode-track-list">
