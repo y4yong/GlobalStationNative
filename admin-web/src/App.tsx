@@ -231,6 +231,19 @@ function App() {
     localStorage.setItem('gs_admin_view', view);
   }, [view]);
   useEffect(() => {
+    if (!mobileNav) return;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileNav(false);
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [mobileNav]);
+  useEffect(() => {
     if (token)
       api
         .overview()
@@ -254,14 +267,19 @@ function App() {
   }
   return (
     <div className="app-shell">
-      <aside className={mobileNav ? 'sidebar open' : 'sidebar'}>
+      <aside
+        id="admin-sidebar"
+        className={mobileNav ? 'sidebar open' : 'sidebar'}
+      >
         <div className="sidebar-brand">
           <img className="brand-logo" src={cinevaLogo} alt="CINEVA" />
           <div>
             <small>CONTROL ROOM</small>
           </div>
           <button
+            type="button"
             className="icon-button close-nav"
+            aria-label="Close navigation menu"
             onClick={() => setMobileNav(false)}
           >
             <X size={18} />
@@ -270,7 +288,7 @@ function App() {
         <div className="workspace-chip">
           <span className="status-dot" /> Production workspace
         </div>
-        <nav>
+        <nav aria-label="Primary navigation">
           {nav.map(item => {
             const Icon = item.icon;
             return (
@@ -309,10 +327,22 @@ function App() {
           </button>
         </div>
       </aside>
+      {mobileNav && (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileNav(false)}
+        />
+      )}
       <section className="main-area">
         <header className="topbar">
           <button
+            type="button"
             className="icon-button menu-button"
+            aria-label="Open navigation menu"
+            aria-controls="admin-sidebar"
+            aria-expanded={mobileNav}
             onClick={() => setMobileNav(true)}
           >
             <Menu size={20} />
