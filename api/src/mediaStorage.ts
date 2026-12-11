@@ -188,9 +188,9 @@ export async function createCreatorPosterUpload(userId: string, contentType: str
     return { uploadUrl: createLocalUploadUrl(key, contentType, contentLength), objectKey: key, contentType, expiresInSeconds: uploadLifetimeSeconds };
   }
   const { client, bucket } = getStorageConfig();
-  const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, Metadata: { 'expected-size': String(contentLength) } });
-  const uploadUrl = await getS3SignedUrl(client, command, { expiresIn: 600, signableHeaders: new Set(['content-type', 'x-amz-meta-expected-size']) });
-  return { uploadUrl, objectKey: key, contentType, requiredHeaders: { 'x-amz-meta-expected-size': String(contentLength) }, expiresInSeconds: 600 };
+  const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType });
+  const uploadUrl = await getS3SignedUrl(client, command, { expiresIn: 600, signableHeaders: new Set(['content-type']) });
+  return { uploadUrl, objectKey: key, contentType, expiresInSeconds: 600 };
 }
 
 export type CreatorTrackKind = 'subtitle' | 'dubbedAudio';
@@ -229,14 +229,12 @@ export async function createCreatorTrackUpload(userId: string, kind: CreatorTrac
     return { uploadUrl: createLocalUploadUrl(key, contentType, contentLength), objectKey: key, contentType, expiresInSeconds: uploadLifetimeSeconds };
   }
   const { client, bucket } = getStorageConfig();
-  const expectedSize = String(contentLength);
-  const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, Metadata: { 'expected-size': expectedSize } });
-  const requiredHeaders = { 'x-amz-meta-expected-size': expectedSize };
+  const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType });
   const uploadUrl = await getS3SignedUrl(client, command, {
     expiresIn: 600,
-    signableHeaders: new Set(['content-type', 'x-amz-meta-expected-size']),
+    signableHeaders: new Set(['content-type']),
   });
-  return { uploadUrl, objectKey: key, contentType, requiredHeaders, expiresInSeconds: 600 };
+  return { uploadUrl, objectKey: key, contentType, expiresInSeconds: 600 };
 }
 
 export async function verifyCreatorTrackUpload(userId: string, kind: CreatorTrackKind, objectKey: string) {
@@ -256,8 +254,7 @@ export async function verifyCreatorTrackUpload(userId: string, kind: CreatorTrac
     : await (async () => {
       const { client, bucket } = getStorageConfig();
       const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));
-      const expectedSize = Number(result.Metadata?.['expected-size']);
-      if (result.ContentType !== expectedContentType || !result.ContentLength || result.ContentLength > maximumBytes || expectedSize !== result.ContentLength) {
+      if (result.ContentType !== expectedContentType || !result.ContentLength || result.ContentLength > maximumBytes) {
         throw Object.assign(new Error('The uploaded track is missing, has an invalid type, or exceeds the upload limit.'), { statusCode: 400 });
       }
       return `s3://${bucket}/${objectKey}`;
@@ -273,8 +270,7 @@ export async function verifyCreatorPosterUpload(userId: string, objectKey: strin
   if (config.MEDIA_STORAGE_DRIVER === 'local') return verifyLocalUpload(objectKey, prefix, 10 * 1024 * 1024);
   const { client, bucket } = getStorageConfig();
   const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));
-  const expectedSize = Number(result.Metadata?.['expected-size']);
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(result.ContentType ?? '') || !result.ContentLength || result.ContentLength > 10 * 1024 * 1024 || expectedSize !== result.ContentLength) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(result.ContentType ?? '') || !result.ContentLength || result.ContentLength > 10 * 1024 * 1024) {
     throw Object.assign(new Error('Uploaded poster type or size is not allowed.'), { statusCode: 400 });
   }
   return `s3://${bucket}/${objectKey}`;
