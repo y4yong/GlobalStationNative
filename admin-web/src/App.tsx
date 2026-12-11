@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -1183,6 +1184,7 @@ function ContentInspector({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -1215,14 +1217,17 @@ function ContentInspector({
   }
 
   function deletePermanently() {
-    if (!detail || !id || !window.confirm(`Delete “${detail.title}” permanently? Its uploaded poster and episode media will also be deleted. This cannot be undone.`)) return;
-    action(() => api.deleteContent(id), 'Content and uploaded media deleted.');
+    if (!detail || !id) return;
+    const contentId = id;
+    setDeleteConfirmationOpen(false);
+    action(() => api.deleteContent(contentId), 'Content and uploaded media deleted.');
     onClose();
   }
 
   return (
-    <div className="review-backdrop" onClick={onClose}>
-      <section className="review-drawer" role="dialog" aria-modal="true" aria-labelledby="review-title" onClick={event => event.stopPropagation()}>
+    <>
+      <div className="review-backdrop" aria-hidden={deleteConfirmationOpen} onClick={onClose}>
+        <section className="review-drawer" role="dialog" aria-modal="true" aria-labelledby="review-title" onClick={event => event.stopPropagation()}>
         <header className="review-drawer-header">
           <div><span className="section-kicker">CREATOR SUBMISSION</span><h2 id="review-title">{detail?.title ?? 'Submission details'}</h2></div>
           <button className="icon-button drawer-close" onClick={onClose} aria-label="Close review details"><X size={19} /></button>
@@ -1278,13 +1283,42 @@ function ContentInspector({
             <button className="secondary-button" onClick={onClose}>Close</button>
             <div className="review-lifecycle-actions">
               <button className="secondary-button" disabled={saving} onClick={toggleArchive}>{detail.isArchived ? 'Restore' : 'Archive'}</button>
-              <button className="reject-button" disabled={saving} onClick={deletePermanently}>Delete</button>
+              <button className="reject-button" disabled={saving} onClick={() => setDeleteConfirmationOpen(true)}>Delete</button>
               {detail.status === 'IN_REVIEW' && !detail.isArchived && <div className="row-actions"><button className="reject-button" disabled={saving} onClick={() => moderate('REJECTED')}>Reject</button><button className="approve-button" disabled={saving} onClick={() => moderate('APPROVED')}>{saving ? 'Saving…' : 'Approve'}</button></div>}
             </div>
           </footer>
         </>}
-      </section>
-    </div>
+        </section>
+      </div>
+      {deleteConfirmationOpen && detail && <div className="delete-confirm-backdrop" onMouseDown={event => {
+        if (event.target === event.currentTarget) setDeleteConfirmationOpen(false);
+      }}>
+        <section
+          className="delete-confirm-dialog"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-confirm-title"
+          aria-describedby="delete-confirm-description"
+          onKeyDown={event => { if (event.key === 'Escape') setDeleteConfirmationOpen(false); }}
+        >
+          <button className="icon-button delete-confirm-close" aria-label="Cancel deletion" onClick={() => setDeleteConfirmationOpen(false)}>
+            <X size={18} />
+          </button>
+          <div className="delete-confirm-icon"><Trash2 size={20} /></div>
+          <p className="section-kicker">PERMANENT ACTION</p>
+          <h2 id="delete-confirm-title">Delete this content?</h2>
+          <p className="delete-confirm-description" id="delete-confirm-description">
+            <strong>{detail.title}</strong> and its uploaded media will be permanently removed. This includes posters, episode videos, subtitles, and dubbed audio. This action cannot be undone.
+          </p>
+          <div className="modal-actions">
+            <button className="secondary-button" autoFocus onClick={() => setDeleteConfirmationOpen(false)}>Cancel</button>
+            <button className="delete-confirm-action" disabled={saving} onClick={deletePermanently}>
+              {saving ? 'Deleting…' : 'Delete permanently'}
+            </button>
+          </div>
+        </section>
+      </div>}
+    </>
   );
 }
 

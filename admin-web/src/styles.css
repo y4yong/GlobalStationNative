@@ -917,6 +917,70 @@ td small,
   place-items: center;
   padding: 20px;
 }
+.delete-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #111d2a8c;
+  backdrop-filter: blur(3px);
+}
+.delete-confirm-dialog {
+  position: relative;
+  width: min(480px, 100%);
+  padding: 32px;
+  border: 1px solid #e1e6ed;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 28px 90px #09152755;
+}
+.delete-confirm-close {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #e1e6ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #526177;
+}
+.delete-confirm-close:hover { background: #f5f7fa; }
+.delete-confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: #fff0f1;
+  color: #a8323e;
+}
+.delete-confirm-dialog .section-kicker { margin: 0 0 5px; color: #a8323e; }
+.delete-confirm-dialog h2 { margin: 0 0 10px; color: #182536; font-size: 23px; font-weight: 700; }
+.delete-confirm-description { margin: 0; color: #566579; font-size: 14px; line-height: 1.65; }
+.delete-confirm-description strong { color: #182536; }
+.delete-confirm-dialog .modal-actions { margin-top: 24px; }
+.delete-confirm-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid #a8323e;
+  border-radius: 8px;
+  background: #a8323e;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.delete-confirm-action:hover { border-color: #8d2631; background: #8d2631; }
+.delete-confirm-action:disabled { opacity: 0.55; cursor: wait; }
 .confirm-modal {
   position: relative;
   width: min(480px, 100%);
