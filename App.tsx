@@ -728,7 +728,7 @@ function HomeTabView({ dramas, continueWatching, loading, error, onRetry, onSele
   const isMalaysianOriginal = (drama: DramaItem) => ['Malay Drama', 'Original Series'].includes(drama.category);
   const isAiDrama = (drama: DramaItem) => drama.contentType === 'SERIES'
     && (drama.category === 'AI Drama' || /\bAI\b/i.test(drama.tag ?? ''));
-  const isLocalMusicVideo = (drama: DramaItem) => /^music video$/i.test(drama.category);
+  const isLocalMusicVideo = (drama: DramaItem) => /^(local\s+)?music videos?$/i.test(drama.category.trim());
   const homeLanes = ['For You', 'Malaysian Originals', 'AI Dramas', 'Movies', 'Series', 'Local Music Videos', 'Trending', 'New'];
   const laneDramas = dramas.filter(drama => {
     if (homeLane === 'Malaysian Originals') return isMalaysianOriginal(drama);
