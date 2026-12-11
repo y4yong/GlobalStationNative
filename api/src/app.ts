@@ -1702,6 +1702,14 @@ app.patch('/api/v1/admin/support/:id/status', async (request, response, next) =>
 
 app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   console.error(error);
+  if (error instanceof z.ZodError) {
+    response.status(400).json({
+      error: 'INVALID_REQUEST',
+      message: 'Request validation failed.',
+      issues: error.issues.map(({ path, message }) => ({ path, message })),
+    });
+    return;
+  }
   const statusCode = typeof error === 'object' && error !== null && 'statusCode' in error && typeof error.statusCode === 'number' ? error.statusCode : 500;
   response.status(statusCode).json({ error: statusCode === 500 ? 'INTERNAL_SERVER_ERROR' : 'REQUEST_FAILED', message: error instanceof Error ? error.message : 'An unexpected server error occurred.' });
 });
